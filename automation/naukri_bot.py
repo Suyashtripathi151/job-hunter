@@ -1,0 +1,319 @@
+"""
+Top-level orchestrator: search -> filter -> apply -> record, respecting
+every Automation-tab setting (daily cap, delays, batch pauses, stop
+targets) and pausing cleanly whenever the human needs to step in
+(login, CAPTCHA/OTP, or an unrecognized screening question).
+
+This class is deliberately decoupled from the GUI: it only talks to the
+outside world through the `emit(event: dict)` callback and a handful of
+asyncio primitives (`stop_event`, `pause_event`, `manual_step_event`)
+supplied by `automation/controller.py`. That keeps it unit-testable and
+keeps Playwright/CustomTkinter concerns from leaking into each other.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from automation import naukri_selectors as sel
+from automation.ai_providers.factory import build_ai_provider
+from automation.application_flow import ApplicationFlow
+from automation.browser_manager import BrowserManager
+from automation.human_behavior import human_delay
+from automation.job_search import JobSearchEngine, matches_filters
+from automation.question_handler import ManualAnswerTimeout, QuestionHandler
+from automation.resume_selector import ResumeSelector
+from database.db_manager import DatabaseManager
+from models.ai_settings import AISettings
+from models.application import ApplicationStatus
+from models.automation_settings import AutomationSettings
+from models.filters import JobFilters
+from models.profile import Profile
+from models.resume import Resume
+from utils.logger import get_logger
+from utils.notifications import (
+    notify_application_submitted,
+    notify_automation_finished,
+    notify_error,
+    notify_manual_action_required,
+)
+
+logger = get_logger(__name__)
+
+
+class NaukriBot:
+    def __init__(
+        self,
+        run_config: dict,
+        emit,
+        stop_event: asyncio.Event,
+        pause_event: asyncio.Event,
+        manual_step_event: asyncio.Event,
+        loop: asyncio.AbstractEventLoop,
+    ):
+        self.run_config = run_config
+        self.emit = emit
+        self.stop_event = stop_event
+        self.pause_event = pause_event
+        self.manual_step_event = manual_step_event
+        self.loop = loop
+        self.db = DatabaseManager()
+        self._pending_manual_answers: dict[str, asyncio.Future] = {}
+        self._manual_answer_counter = 0
+        self.automation_settings: AutomationSettings = AutomationSettings()
+
+    async def run(self) -> None:
+        self.emit({"type": "log", "level": "INFO", "message": "Starting automation run"})
+
+        profile = Profile.from_row(self.db.get_profile())
+        automation_settings = AutomationSettings.from_row(self.db.get_automation_settings())
+        self.automation_settings = automation_settings
+        resumes = [Resume.from_row(r) for r in self.db.get_resumes()]
+        filters = JobFilters.from_row(self.run_config.get("filters") or self.db.get_filters())
+        keywords = self.run_config.get("keywords") or ", ".join(filters.keywords) or profile.resume_headline
+
+        if not keywords:
+            self.emit({"type": "error", "message": "No search keywords configured (Job Filters or search template)"})
+            return
+
+        applied_today = self.db.count_applied_today()
+        remaining_today = max(automation_settings.max_applications_per_day - applied_today, 0)
+        if remaining_today <= 0:
+            self.emit({"type": "log", "level": "WARNING", "message": "Daily application cap already reached"})
+            self.emit({"type": "finished", "applied": 0, "skipped": 0, "failed": 0})
+            return
+
+        browser_manager = BrowserManager(headless=automation_settings.headless)
+        applied = skipped = failed = 0
+        warmup_task = None
+        try:
+            await browser_manager.start()
+            page = await browser_manager.new_page()
+
+            await self._ensure_logged_in(browser_manager, page)
+            if self.stop_event.is_set():
+                self.emit({"type": "finished", "applied": 0, "skipped": 0, "failed": 0})
+                return
+
+            ai_settings = AISettings.from_row(self.db.get_ai_settings())
+            ai_provider = build_ai_provider(ai_settings)
+            if ai_provider:
+                self.emit({
+                    "type": "log", "level": "INFO",
+                    "message": f"AI question answering enabled: {ai_settings.provider}",
+                })
+                # Local models take minutes to load cold; start loading
+                # NOW, in the background, so the model is ready by the
+                # time the first unrecognized question needs it instead
+                # of stalling that question for the whole load.
+                warmup_task = asyncio.ensure_future(self._warmup_ai(ai_provider, ai_settings.provider))
+
+            question_handler = QuestionHandler(
+                profile, self._request_manual_answer, ai_provider, on_activity=self._emit_activity,
+            )
+            resume_selector = ResumeSelector(resumes)
+
+            # Deliberately separate tabs: applying to a job navigates
+            # its tab away to the job detail page, then through the
+            # apply/chatbot flow. If that shared the same tab as the
+            # search results listing, pagination would silently break
+            # after page 1 - go_to_next_page() would be clicking
+            # "Next" on whatever job detail page was last visited
+            # instead of the actual results listing, ending the run
+            # early with jobs left unprocessed.
+            apply_page = await browser_manager.new_page()
+            application_flow = ApplicationFlow(
+                apply_page, question_handler, automation_settings,
+                on_activity=self._emit_activity,
+                page_factory=browser_manager.new_page,
+            )
+
+            # ---------- PHASE 1: collect the full job list from search ----------
+            self._emit_activity(f"Searching Naukri for '{keywords}'...")
+            self.emit({"type": "log", "level": "INFO", "message": f"Searching for '{keywords}'"})
+            search_engine = JobSearchEngine(page, keywords, filters)
+            await search_engine.run_search()
+
+            def _collection_progress(page_num: int, total_found: int) -> None:
+                self._emit_activity(f"Collecting jobs from search: page {page_num}, {total_found} found so far")
+
+            all_jobs = await search_engine.collect_all_jobs(on_progress=_collection_progress)
+
+            # Apply the Python-side filters ONCE, up front, so the batch
+            # is exactly the jobs we intend to apply to - and every one is
+            # a genuine search result (recommendation cards on job detail
+            # pages can never enter this list).
+            to_apply = []
+            for job in all_jobs:
+                ok, reason = matches_filters(job, filters)
+                if ok:
+                    to_apply.append(job)
+                else:
+                    skipped += 1
+                    self.emit({"type": "log", "level": "INFO",
+                                "message": f"Filtered out '{job.title}' at {job.company}: {reason}"})
+
+            batch_total = len(to_apply)
+            self.emit({"type": "log", "level": "INFO",
+                        "message": f"Found {len(all_jobs)} jobs from search, {batch_total} match your filters"})
+            self.emit({"type": "batch", "total": batch_total, "collected": len(all_jobs)})
+            self._emit_progress(applied, skipped, failed)
+
+            # ---------- PHASE 2: apply to the fixed batch, in order ----------
+            consecutive_since_pause = 0
+
+            for index, job in enumerate(to_apply, start=1):
+                if self.stop_event.is_set():
+                    break
+                await self._wait_if_paused()
+                if self.stop_event.is_set():
+                    break
+
+                self.emit({"type": "batch_progress", "current": index, "total": batch_total})
+                self._emit_activity(f"Applying {index} of {batch_total}: {job.title} at {job.company}")
+                resume = resume_selector.select_for(job)
+                result = await application_flow.apply_to_job(job, resume)
+
+                if result.status == ApplicationStatus.APPLIED:
+                    applied += 1
+                    notify_application_submitted(job.title, job.company)
+                    self.emit({"type": "log", "level": "INFO",
+                                "message": f"Applied successfully: {job.title} at {job.company}"})
+                elif result.status == ApplicationStatus.ALREADY_APPLIED:
+                    skipped += 1
+                    self.emit({"type": "log", "level": "INFO",
+                                "message": f"Already applied, skipping: {job.title} at {job.company}"})
+                elif result.status == ApplicationStatus.SKIPPED:
+                    skipped += 1
+                    self.emit({"type": "log", "level": "INFO", "message": f"Skipped: {job.title} - {result.notes}"})
+                else:
+                    failed += 1
+                    self.emit({"type": "log", "level": "ERROR",
+                                "message": f"Failed to apply: {job.title} - {result.notes}"})
+
+                self._emit_progress(applied, skipped, failed)
+
+                if automation_settings.stop_after_x_successful and applied >= automation_settings.stop_after_x_successful:
+                    self.emit({"type": "log", "level": "INFO",
+                                "message": "Reached configured successful-application target; stopping"})
+                    break
+                if applied >= remaining_today:
+                    self.emit({"type": "log", "level": "INFO", "message": "Reached daily application cap; stopping"})
+                    break
+
+                consecutive_since_pause += 1
+                if (automation_settings.pause_after_x_applications
+                        and consecutive_since_pause >= automation_settings.pause_after_x_applications):
+                    consecutive_since_pause = 0
+                    self.emit({"type": "log", "level": "INFO",
+                                "message": f"Pausing {automation_settings.pause_duration_seconds}s after this batch"})
+                    await self._interruptible_sleep(automation_settings.pause_duration_seconds)
+
+                if index < batch_total:  # no need to pace after the final job
+                    self._emit_activity(
+                        f"Pausing ~{automation_settings.delay_min_seconds}-{automation_settings.delay_max_seconds}s "
+                        "before the next job (human pacing - adjustable in the Automation tab)"
+                    )
+                    await human_delay(
+                        automation_settings.delay_min_seconds,
+                        automation_settings.delay_max_seconds,
+                        automation_settings.random_delay,
+                    )
+
+            notify_automation_finished(applied, skipped, failed)
+            self.emit({"type": "finished", "applied": applied, "skipped": skipped, "failed": failed})
+
+        except Exception as exc:
+            logger.exception("Automation run failed")
+            notify_error(str(exc))
+            self.emit({"type": "error", "message": str(exc)})
+        finally:
+            if warmup_task is not None and not warmup_task.done():
+                warmup_task.cancel()
+            await browser_manager.stop()
+
+    def _emit_activity(self, message: str) -> None:
+        """Live 'what am I doing right now' line for the GUI status
+        labels - separate from log events so it can update frequently
+        without flooding the log history."""
+        self.emit({"type": "activity", "message": message})
+
+    async def _warmup_ai(self, ai_provider, provider_name: str) -> None:
+        try:
+            self._emit_activity(f"Loading AI model in the background ({provider_name})...")
+            await ai_provider.warmup()
+        except Exception as exc:
+            logger.debug("AI warmup failed (non-fatal): %s", exc)
+
+    async def _ensure_logged_in(self, browser_manager: BrowserManager, page) -> None:
+        await page.goto("https://www.naukri.com/", wait_until="domcontentloaded")
+        if await browser_manager.is_logged_in(page):
+            self.emit({"type": "log", "level": "INFO", "message": "Existing Naukri session detected; skipping login"})
+            return
+
+        self.emit({
+            "type": "log", "level": "WARNING",
+            "message": "Not logged in. Please log in manually in the browser window that opened "
+                       "(complete any CAPTCHA/OTP yourself), then click 'I've Logged In' in the app.",
+        })
+        self.emit({"type": "manual_login_required"})
+        notify_manual_action_required("Please log in to Naukri in the automation browser window")
+        await page.goto(sel.LOGIN_URL, wait_until="domcontentloaded")
+
+        self.manual_step_event.clear()
+        await self.manual_step_event.wait()
+
+        if not await browser_manager.is_logged_in(page):
+            self.emit({"type": "log", "level": "ERROR", "message": "Still not logged in; stopping run"})
+            self.stop_event.set()
+        else:
+            self.emit({"type": "log", "level": "INFO", "message": "Login confirmed; resuming automation"})
+
+    async def _wait_if_paused(self) -> None:
+        if not self.pause_event.is_set():
+            self.emit({"type": "log", "level": "INFO", "message": "Automation paused"})
+        await self.pause_event.wait()
+
+    async def _interruptible_sleep(self, seconds: float) -> None:
+        try:
+            await asyncio.wait_for(self.stop_event.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    def _emit_progress(self, applied: int, skipped: int, failed: int) -> None:
+        self.emit({"type": "progress", "applied": applied, "skipped": skipped, "failed": failed})
+
+    async def _request_manual_answer(self, question_text: str) -> str:
+        self._manual_answer_counter += 1
+        request_id = f"q{self._manual_answer_counter}"
+        future: asyncio.Future = self.loop.create_future()
+        self._pending_manual_answers[request_id] = future
+
+        self.emit({"type": "manual_question_required", "request_id": request_id, "question": question_text})
+        notify_manual_action_required(f"Unrecognized question needs your answer: {question_text}")
+
+        timeout_minutes = self.automation_settings.manual_answer_timeout_minutes
+        try:
+            if timeout_minutes:
+                try:
+                    answer = await asyncio.wait_for(future, timeout=timeout_minutes * 60)
+                except asyncio.TimeoutError:
+                    self.emit({"type": "manual_question_timeout", "request_id": request_id})
+                    self.emit({
+                        "type": "log", "level": "WARNING",
+                        "message": f"No manual answer received within {timeout_minutes} min; "
+                                   f"skipping this job: {question_text}",
+                    })
+                    raise ManualAnswerTimeout(
+                        f"no manual answer received within {timeout_minutes} minutes for: {question_text}"
+                    )
+            else:
+                answer = await future
+        finally:
+            self._pending_manual_answers.pop(request_id, None)
+        return answer
+
+    def provide_manual_answer(self, request_id: str, answer: str) -> None:
+        future = self._pending_manual_answers.get(request_id)
+        if future and not future.done():
+            self.loop.call_soon_threadsafe(future.set_result, answer)

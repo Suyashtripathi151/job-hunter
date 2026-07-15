@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+data/
+logs/*.log
+exports/*.csv
+resumes/*
+!resumes/.gitkeep
+browser_profile/
+config/config.json
+*.spec.bak
+build/
+dist/

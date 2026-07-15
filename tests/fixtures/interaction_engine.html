@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+<body>
+
+<div id="chat">
+
+  <div class="question-block" id="q-old-radio">
+    <p>Old question: Do you like tea?</p>
+    <div>
+      <input type="radio" id="old-yes" name="old-radio" value="Yes"><label for="old-yes">Yes</label>
+      <input type="radio" id="old-no" name="old-radio" value="No"><label for="old-no">No</label>
+    </div>
+  </div>
+
+  <div class="question-block" id="q-radio">
+    <p>Are you willing to relocate?</p>
+    <div>
+      <input type="radio" id="reloc-yes" name="reloc" value="Yes"><label for="reloc-yes">Yes</label>
+      <input type="radio" id="reloc-no" name="reloc" value="No"><label for="reloc-no">No</label>
+      <input type="radio" id="reloc-skip" name="reloc" value="Skip"><label for="reloc-skip">Skip this question</label>
+    </div>
+    <button type="button" id="save-btn">Save</button>
+  </div>
+
+</div>
+
+<div id="chat-checkbox">
+  <p>Which languages do you know?</p>
+  <div>
+    <input type="checkbox" id="lang-py"><label for="lang-py">Python</label>
+    <input type="checkbox" id="lang-js"><label for="lang-js">JavaScript</label>
+    <input type="checkbox" id="lang-go"><label for="lang-go">Go</label>
+  </div>
+  <button type="button">Submit</button>
+</div>
+
+<div id="chat-toggle">
+  <p>Do you agree to the terms?</p>
+  <input type="checkbox" id="agree-toggle">
+  <button type="button">Continue</button>
+</div>
+
+<div id="chat-text">
+  <p>What is your current location?</p>
+  <input type="text" id="location-input" placeholder="Type message here...">
+  <button type="button">Send</button>
+</div>
+
+<div id="chat-textarea">
+  <p>Tell us about yourself</p>
+  <textarea id="about-textarea"></textarea>
+  <button type="button">Next</button>
+</div>
+
+<div id="chat-dropdown">
+  <p>Select your notice period</p>
+  <select id="notice-select">
+    <option value="">Choose...</option>
+    <option value="15">15 days</option>
+    <option value="30">30 days</option>
+    <option value="60">60 days</option>
+  </select>
+  <button type="button">Done</button>
+</div>
+
+<div id="chat-combobox">
+  <p>Search your city</p>
+  <input type="text" id="city-input" role="combobox" aria-autocomplete="list" aria-controls="city-listbox">
+  <ul id="city-listbox" role="listbox">
+    <li role="option">Bengaluru</li>
+    <li role="option">Noida</li>
+    <li role="option">Hyderabad</li>
+  </ul>
+  <button type="button">OK</button>
+</div>
+
+<div id="chat-buttons">
+  <p>Pick your work mode</p>
+  <div>
+    <div role="button" tabindex="0" class="chip">Remote</div>
+    <div role="button" tabindex="0" class="chip">Hybrid</div>
+    <div role="button" tabindex="0" class="chip">On-site</div>
+  </div>
+  <button type="button">Confirm</button>
+</div>
+
+<div id="chat-date">
+  <p>When can you join?</p>
+  <input type="date" id="join-date">
+  <button type="button">Save</button>
+</div>
+
+<div id="chat-file">
+  <p>Upload your resume</p>
+  <input type="file" id="resume-file">
+</div>
+
+<div id="chat-unknown">
+  <p>Rate your mood</p>
+  <canvas id="mood-canvas" width="100" height="30" tabindex="0"></canvas>
+</div>
+
+<!-- Custom-styled radios, as sites like Naukri render them: the native
+     input is positioned far off-screen and only the label is visible.
+     A plain pointer click on the input fails with "element is outside
+     of the viewport" (observed live) - the executor must fall back to
+     clicking the label. -->
+<style>
+  .offscreen-radio { position: absolute; left: -9999px; }
+</style>
+<div id="chat-offscreen-radio">
+  <p>Are you willing to work night shifts?</p>
+  <div>
+    <input type="radio" id="night-yes" name="night" value="Yes" class="offscreen-radio"><label for="night-yes">Yes</label>
+    <input type="radio" id="night-no" name="night" value="No" class="offscreen-radio"><label for="night-no">No</label>
+    <input type="radio" id="night-skip" name="night" value="Skip" class="offscreen-radio"><label for="night-skip">Skip this question</label>
+  </div>
+  <button type="button">Save</button>
+</div>
+
+</body>
+</html>
