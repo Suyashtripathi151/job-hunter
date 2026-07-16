@@ -1,0 +1,130 @@
+<!doctype html>
+<html>
+<!--
+  Simulates Naukri's Easy Apply chatbot using the exact markup captured
+  live (chatbot_DrawerContentWrapper, botMsg spans, singleselect radio
+  group, contenteditable text input, shared sendMsg "Save" button).
+  Clicking Save advances a scripted 3-question conversation:
+    1. radio:  "Are you currently residing in Bengaluru...?"  (Yes/No/Skip)
+    2. text:   "What is your current location?"
+    3. radio:  "Have you served in the military?"              (Yes/No/Skip)
+  then shows the closing message and the already-applied success marker.
+-->
+<body>
+
+<style>
+  /* Naukri uses this Bootstrap-style utility class; without it the
+     "hidden" text input would be visible and confuse detection. */
+  .d-none { display: none !important; }
+</style>
+
+<div class="chatbot_Drawer chatbot_right">
+  <div class="chatbot_DrawerContentWrapper">
+    <div class="chatbot_MessageContainer" id="messages">
+      <ul class="list" id="chatList"></ul>
+      <div id="widgetArea"></div>
+      <div class="footerWrapper">
+        <div id="inputBox" class="d-none chatbot_SendMessageContainer">
+          <div class="textArea" contenteditable="true" data-placeholder="Type message here..."></div>
+        </div>
+      </div>
+    </div>
+    <div class="sendMsgbtn_container">
+      <div class="send"><div class="sendMsg" tabindex="0">Save</div></div>
+    </div>
+  </div>
+</div>
+
+<div id="job-header"></div>
+
+<script>
+const STEPS = [
+  {
+    kind: "radio",
+    question: "Are you currently residing in Bengaluru, Karnataka or willing to relocate to Bengaluru, Karnataka?",
+    options: ["Yes", "No", "Skip this question"],
+  },
+  {
+    kind: "text",
+    question: "What is your current location?",
+  },
+  {
+    kind: "radio",
+    question: "Have you ever served in the military?",
+    options: ["Yes", "No", "Skip this question"],
+  },
+];
+
+let stepIndex = -1;
+const submitted = [];   // records what the bot actually submitted per step
+window.__submitted = submitted;
+
+function addBotMessage(text) {
+  const li = document.createElement("li");
+  li.className = "botItem chatbot_ListItem";
+  li.innerHTML = '<div class="botMsg msg "><div><span></span></div></div>';
+  li.querySelector("span").textContent = text;
+  document.getElementById("chatList").appendChild(li);
+}
+
+function renderStep() {
+  stepIndex++;
+  const widgetArea = document.getElementById("widgetArea");
+  widgetArea.innerHTML = "";
+  const inputBox = document.getElementById("inputBox");
+
+  if (stepIndex >= STEPS.length) {
+    addBotMessage("Thank you for your responses.");
+    inputBox.classList.add("d-none");
+    setTimeout(() => {
+      const marker = document.createElement("span");
+      marker.id = "already-applied";
+      marker.className = "already-applied";
+      marker.textContent = "Applied";
+      document.getElementById("job-header").appendChild(marker);
+    }, 300);
+    return;
+  }
+
+  const step = STEPS[stepIndex];
+  addBotMessage(step.question);
+
+  if (step.kind === "radio") {
+    inputBox.classList.add("d-none");
+    const wrap = document.createElement("div");
+    wrap.className = "singleselect-radiobutton";
+    let html = '<div class="singleselect-radiobutton-container">';
+    step.options.forEach((opt, i) => {
+      html += '<div class="ssrc__radio-btn-container">' +
+        '<input type="radio" id="opt' + stepIndex + '_' + i + '" name="radio-button" value="' + opt + '" class="ssrc__radio">' +
+        '<label for="opt' + stepIndex + '_' + i + '" class="ssrc__label">' + opt + "</label></div>";
+    });
+    html += "</div>";
+    wrap.innerHTML = html;
+    widgetArea.appendChild(wrap);
+  } else {
+    inputBox.classList.remove("d-none");
+    inputBox.querySelector(".textArea").textContent = "";
+  }
+}
+
+document.querySelector(".sendMsg").addEventListener("click", () => {
+  const step = STEPS[stepIndex];
+  if (!step) return;
+  if (step.kind === "radio") {
+    const chosen = document.querySelector('#widgetArea input[type="radio"]:checked');
+    if (!chosen) return;  // Save without a selection does nothing (like the real widget)
+    submitted.push({ step: stepIndex, kind: "radio", value: chosen.value });
+  } else {
+    const text = document.querySelector("#inputBox .textArea").textContent.trim();
+    if (!text) return;
+    submitted.push({ step: stepIndex, kind: "text", value: text });
+  }
+  renderStep();
+});
+
+renderStep();
+</script>
+
+</body>
+</html>
