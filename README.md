@@ -1,17 +1,20 @@
 # Job Hunter - SaaS Edition
 
 Automated **Easy Apply** applications on [naukri.com](https://www.naukri.com),
-now split into two projects:
+split into a desktop client and a backend, plus a standalone admin panel:
 
 ```
-job-hunter/
+job-hunter/            (this repo)
   client/    Desktop app (CustomTkinter + Playwright, packaged with
              PyInstaller). Runs the browser automation on the user's
              machine using their own Naukri session.
-  server/    FastAPI backend + React admin panel. Owns users, auth,
-             subscriptions/licensing, usage quotas, ALL AI processing
-             (provider keys never leave the server), the per-user
-             answer memory, and audit logging.
+  server/    FastAPI backend. Owns users, auth, subscriptions/licensing,
+             usage quotas, ALL AI processing (provider keys never leave
+             the server), the per-user answer memory, and audit logging.
+
+job-hunter-admin/      (separate project, sits next to this repo)
+             React + Vite admin panel. Built into the server's static
+             dir and served by FastAPI at /admin (same-origin).
 ```
 
 ## How the pieces fit
@@ -41,8 +44,10 @@ Desktop client ──JWT──▶ Backend API ──▶ AI provider (OpenAI/Clau
 1. **Server** - see [server/README.md](server/README.md):
    `pip install -r requirements.txt`, seed an admin with
    `python -m app.seed`, run `uvicorn app.main:app`.
-2. **Admin panel** - `cd server/admin-ui && npm install && npm run build`,
-   then open http://127.0.0.1:8000/admin and create users/plans.
+2. **Admin panel** (separate project) - `cd ..\job-hunter-admin && npm install && npm run build`
+   (outputs into this server's static dir), then open
+   http://127.0.0.1:8000/admin and create users/plans. See
+   [../job-hunter-admin/README.md](../job-hunter-admin/README.md).
 3. **Client** - see [client/README.md](client/README.md):
    `pip install -r requirements.txt`, `playwright install chromium`,
    `python main.py`, then sign in with a user created in the admin panel.

@@ -31,16 +31,20 @@ python -m uvicorn app.main:app --reload
 
 ## Admin panel
 
-React + Vite, served by FastAPI as static files at `/admin`.
+The admin panel is a **separate project** at `../job-hunter-admin`
+(outside this repo). It is still served by FastAPI as static files at
+`/admin` — building it writes its output into `app/static/admin` here:
 
 ```powershell
-cd admin-ui
+cd ..\..\job-hunter-admin      # d:\job-hunter-admin
 npm install
-npm run build      # outputs straight into app/static/admin
+npm run build                  # -> ..\job-hunter\server\app\static\admin
 ```
 
-For UI development, `npm run dev` serves it on :5173 with `/api`
-proxied to :8000.
+Then the running server serves it at `http://<server>/admin`. If those
+static files are absent the API still works; only `/admin` 404s. See
+`d:\job-hunter-admin\README.md` for dev mode and the `ADMIN_BUILD_OUT`
+override.
 
 ## Configuration (.env)
 
