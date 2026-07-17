@@ -1,21 +1,28 @@
 # Job Hunter - SaaS Edition
 
-Automated **Easy Apply** applications on [naukri.com](https://www.naukri.com),
-split into a desktop client and a backend, plus a standalone admin panel:
+Automated **Easy Apply** applications on [naukri.com](https://www.naukri.com).
+
+## Two things run
+
+1. **The server** (always on, one deployable) — the FastAPI backend
+   *with the admin panel bundled in*. Owns users, auth, subscriptions/
+   licensing, usage quotas, ALL AI processing (provider keys never leave
+   the server), the per-user answer memory, and audit logging. Admins
+   use it in a browser at `/admin`.
+2. **The client** — a desktop app installed on each user's machine.
 
 ```
 job-hunter/            (this repo)
-  client/    Desktop app (CustomTkinter + Playwright, packaged with
-             PyInstaller). Runs the browser automation on the user's
-             machine using their own Naukri session.
-  server/    FastAPI backend. Owns users, auth, subscriptions/licensing,
-             usage quotas, ALL AI processing (provider keys never leave
-             the server), the per-user answer memory, and audit logging.
-
-job-hunter-admin/      (separate project, sits next to this repo)
-             React + Vite admin panel. Built into the server's static
-             dir and served by FastAPI at /admin (same-origin).
+  client/       Desktop app (CustomTkinter + Playwright, packaged with
+                PyInstaller). Browser automation on the user's machine.
+  server/       FastAPI backend + bundled admin panel.
+    app/        API + serves the admin panel at /admin
+    admin-ui/   React + Vite source (builds into app/static/admin)
 ```
+
+There are three *codebases* (client, server, admin-ui) but only **two
+running processes**: the server (which serves the admin panel itself)
+and the client. The admin panel is not a separate process.
 
 ## How the pieces fit
 
@@ -44,10 +51,10 @@ Desktop client ──JWT──▶ Backend API ──▶ AI provider (OpenAI/Clau
 1. **Server** - see [server/README.md](server/README.md):
    `pip install -r requirements.txt`, seed an admin with
    `python -m app.seed`, run `uvicorn app.main:app`.
-2. **Admin panel** (separate project) - `cd ..\job-hunter-admin && npm install && npm run build`
-   (outputs into this server's static dir), then open
+2. **Admin panel** (bundled in the server) - `cd server\admin-ui && npm install && npm run build`
+   (outputs into the server's static dir), then open
    http://127.0.0.1:8000/admin and create users/plans. See
-   [../job-hunter-admin/README.md](../job-hunter-admin/README.md).
+   [server/admin-ui/README.md](server/admin-ui/README.md).
 3. **Client** - see [client/README.md](client/README.md):
    `pip install -r requirements.txt`, `playwright install chromium`,
    `python main.py`, then sign in with a user created in the admin panel.

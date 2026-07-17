@@ -31,20 +31,20 @@ python -m uvicorn app.main:app --reload
 
 ## Admin panel
 
-The admin panel is a **separate project** at `../job-hunter-admin`
-(outside this repo). It is still served by FastAPI as static files at
-`/admin` — building it writes its output into `app/static/admin` here:
+The admin panel (`admin-ui/`) is **bundled with this server**: FastAPI
+serves it as static files at `/admin` (same-origin, no CORS). It is not
+a separate running process — building it writes its output into
+`app/static/admin`, which this server serves:
 
 ```powershell
-cd ..\..\job-hunter-admin      # d:\job-hunter-admin
+cd admin-ui
 npm install
-npm run build                  # -> ..\job-hunter\server\app\static\admin
+npm run build      # -> ..\app\static\admin
 ```
 
 Then the running server serves it at `http://<server>/admin`. If those
-static files are absent the API still works; only `/admin` 404s. See
-`d:\job-hunter-admin\README.md` for dev mode and the `ADMIN_BUILD_OUT`
-override.
+static files are absent the API still works; only `/admin` 404s. The
+Docker image builds the admin panel automatically (see `Dockerfile`).
 
 ## Configuration (.env)
 

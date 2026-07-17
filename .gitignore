@@ -18,6 +18,6 @@ client/config/config.json
 # --- server ---
 server/.env
 server/*.db
-# Built admin panel (produced by the separate ../job-hunter-admin project).
+# Built admin panel (compiled from server/admin-ui by `npm run build`).
 server/app/static/admin/
 node_modules/
