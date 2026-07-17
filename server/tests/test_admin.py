@@ -74,6 +74,64 @@ def test_admin_stats_and_login_logs(client):
     assert logs["total"] >= 1 and logs["logs"][0]["success"] is True
 
 
+def test_ai_config_ui_roundtrip_and_masking(client):
+    admin_headers, _ = _admin(client)
+
+    # Default view falls back to env (provider none, no keys).
+    cfg = client.get(f"{API}/admin/ai-config", headers=admin_headers).json()
+    assert cfg["provider"] == "none"
+    assert cfg["openai_key_set"] is False
+    assert "openai_api_key" not in cfg  # raw key never serialized
+
+    # Configure OpenAI via the UI endpoint.
+    resp = client.put(f"{API}/admin/ai-config", headers=admin_headers, json={
+        "provider": "openai", "openai_api_key": "sk-secret-123", "openai_model": "gpt-4o-mini",
+    })
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["provider"] == "openai" and body["source"] == "database"
+    assert body["openai_key_set"] is True
+    assert "openai_api_key" not in body  # still masked on write response
+
+    # Blank key on a later save keeps the existing one.
+    resp = client.put(f"{API}/admin/ai-config", headers=admin_headers, json={
+        "provider": "openai", "openai_model": "gpt-4o",
+    })
+    assert resp.json()["openai_key_set"] is True
+
+    # The AI endpoint now builds the DB-configured provider.
+    from app.services import ai_config_service
+    from app.db.session import SessionLocal
+    with SessionLocal() as db:
+        provider = ai_config_service.build_provider(db)
+        assert provider is not None and provider.name == "openai" and provider.model == "gpt-4o"
+
+    # Clearing wipes the key.
+    resp = client.put(f"{API}/admin/ai-config", headers=admin_headers, json={"clear_openai_key": True})
+    assert resp.json()["openai_key_set"] is False
+
+    # Invalid provider rejected.
+    assert client.put(f"{API}/admin/ai-config", headers=admin_headers,
+                      json={"provider": "bogus"}).status_code == 422
+
+    # Audit recorded without leaking key material.
+    audit = client.get(f"{API}/admin/logs/audit", headers=admin_headers).json()
+    ai_updates = [r for r in audit["logs"] if r["action"] == "ai_config.update"]
+    assert ai_updates and all("sk-secret" not in str(r["detail"]) for r in ai_updates)
+
+
+def test_ai_config_test_endpoint_disabled_when_none(client):
+    admin_headers, _ = _admin(client)
+    resp = client.post(f"{API}/admin/ai-config/test", headers=admin_headers)
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False and resp.json()["provider"] == "none"
+
+
+def test_ai_config_requires_admin(client):
+    _, _, headers = standard_user(client)
+    assert client.get(f"{API}/admin/ai-config", headers=headers).status_code == 403
+
+
 def test_client_config_roundtrip(client):
     admin_headers, _ = _admin(client)
     resp = client.put(f"{API}/admin/client-config", headers=admin_headers, json={

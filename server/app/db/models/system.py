@@ -42,6 +42,27 @@ class ClientConfig(Base):
     message_of_the_day: Mapped[str] = mapped_column(Text, default="")
 
 
+class AIProviderConfig(Base):
+    """Singleton (id=1). Server-wide AI provider selection + credentials,
+    editable from the admin panel. Once a row exists it is authoritative
+    and OVERRIDES the .env AI_* values (which then only seed the initial
+    form). API keys are stored here (server-side, admin-only) and are
+    NEVER returned to any client - the GET endpoint reports only whether
+    each key is set."""
+
+    __tablename__ = "ai_provider_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    provider: Mapped[str] = mapped_column(String(16), default="none")  # none | openai | claude | ollama
+    openai_api_key: Mapped[str] = mapped_column(Text, default="")
+    openai_model: Mapped[str] = mapped_column(String(64), default="gpt-4o-mini")
+    anthropic_api_key: Mapped[str] = mapped_column(Text, default="")
+    claude_model: Mapped[str] = mapped_column(String(64), default="claude-sonnet-5")
+    ollama_base_url: Mapped[str] = mapped_column(String(255), default="http://localhost:11434")
+    ollama_model: Mapped[str] = mapped_column(String(64), default="llama3")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class ClientLogEntry(Base):
     """Optional client telemetry (POST /telemetry/logs), gated by the
     telemetry_logs_enabled client flag."""

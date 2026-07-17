@@ -50,6 +50,18 @@ class SubscriptionPatch(BaseModel):
     clear_overrides: bool = False
 
 
+class AIConfigUpdate(BaseModel):
+    provider: str | None = None  # none | openai | claude | ollama
+    openai_api_key: str | None = None  # blank/None keeps the existing key
+    openai_model: str | None = None
+    anthropic_api_key: str | None = None
+    claude_model: str | None = None
+    ollama_base_url: str | None = None
+    ollama_model: str | None = None
+    clear_openai_key: bool = False
+    clear_anthropic_key: bool = False
+
+
 class ClientConfigUpdate(BaseModel):
     min_client_version: str | None = None
     latest_client_version: str | None = None

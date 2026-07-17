@@ -8,6 +8,7 @@ import UserDetail from "./pages/UserDetail.jsx";
 import Plans from "./pages/Plans.jsx";
 import Logs from "./pages/Logs.jsx";
 import ClientConfig from "./pages/ClientConfig.jsx";
+import AIConfig from "./pages/AIConfig.jsx";
 
 function Layout({ children, onLogout }) {
   const user = storedUser();
@@ -18,6 +19,7 @@ function Layout({ children, onLogout }) {
         <NavLink to="/" end>Dashboard</NavLink>
         <NavLink to="/users">Users</NavLink>
         <NavLink to="/plans">Plans</NavLink>
+        <NavLink to="/ai-config">AI Provider</NavLink>
         <NavLink to="/logs">Logs</NavLink>
         <NavLink to="/client-config">Client Config</NavLink>
         <div className="spacer" />
@@ -55,6 +57,7 @@ export default function App() {
         <Route path="/users" element={<Users />} />
         <Route path="/users/:id" element={<UserDetail />} />
         <Route path="/plans" element={<Plans />} />
+        <Route path="/ai-config" element={<AIConfig />} />
         <Route path="/logs" element={<Logs />} />
         <Route path="/client-config" element={<ClientConfig />} />
         <Route path="*" element={<Navigate to="/" replace />} />

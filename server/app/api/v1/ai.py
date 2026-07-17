@@ -3,21 +3,23 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from sqlalchemy.orm import Session
+
 from app.ai.providers.base import AIProvider
-from app.ai.providers.factory import build_ai_provider
-from app.core.config import settings
 from app.core.deps import get_current_user, get_db
 from app.core.rate_limit import AI_LIMIT, limiter
 from app.db.models import User
 from app.schemas.ai import AIAnswerRequest
-from app.services import ai_service, license_service
+from app.services import ai_config_service, ai_service, license_service
 
 router = APIRouter(tags=["ai"])
 
 
-def get_ai_provider() -> AIProvider | None:
-    """Dependency so tests can override the provider with a fake."""
-    return build_ai_provider(settings)
+def get_ai_provider(db: Session = Depends(get_db)) -> AIProvider | None:
+    """Dependency so tests can override the provider with a fake. The
+    real provider comes from the admin-configured AI settings (DB row),
+    falling back to the .env AI_* values before any admin edit."""
+    return ai_config_service.build_provider(db)
 
 
 @router.post("/ai/answer")
