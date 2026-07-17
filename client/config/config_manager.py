@@ -12,21 +12,43 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sys
 import threading
 from pathlib import Path
 from typing import Any
 
+
+def _per_user_data_root(app_name: str = "JobHunter") -> Path:
+    """OS-appropriate, per-user, writable directory for persistent app
+    state (the SQLite DB, saved browser session, logs, exports, resumes,
+    config.json overrides). Used only for installed/frozen builds -
+    proper installers place the app itself in a location the user does
+    not have write access to (Program Files, /Applications, or a
+    read-only AppImage mount), so persistent state cannot live next to
+    the executable there. stdlib-only (os.environ + pathlib), no
+    platformdirs dependency, matching this project's existing
+    dependency-light posture."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") \
+            or str(Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = str(Path.home() / "Library" / "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / app_name
+
+
 if getattr(sys, "frozen", False):
-    # Running as a PyInstaller build: source files live in a TEMPORARY
-    # extraction directory that's wiped when the app exits, so nothing
-    # persistent (data/, the SQLite DB, the saved Naukri browser
-    # session, config.json overrides) may be anchored to __file__ -
-    # otherwise every run would start from scratch, including having to
-    # log in to Naukri again. Persistent state goes next to the .exe;
-    # only the read-only bundled default_config.json stays
-    # bundle-relative.
-    PROJECT_ROOT = Path(sys.executable).resolve().parent
+    # Running as a packaged build. Persistent state goes to a per-user
+    # OS-standard data directory (see _per_user_data_root) - NOT next to
+    # the executable, since installers put the executable somewhere the
+    # user may not be able to write to. Only the read-only bundled
+    # default_config.json stays bundle-relative (PyInstaller's folder
+    # build extracts it next to the exe at a fixed location, so __file__
+    # resolves correctly here on every OS).
+    PROJECT_ROOT = _per_user_data_root()
+    PROJECT_ROOT.mkdir(parents=True, exist_ok=True)
     DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "default_config.json"
     USER_CONFIG_PATH = PROJECT_ROOT / "config.json"
 else:

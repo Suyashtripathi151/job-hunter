@@ -1,0 +1,164 @@
+name: Build client (Windows / macOS / Linux)
+
+# PyInstaller cannot cross-compile - a Windows machine can only build the
+# Windows installer, a Mac only the Mac one, a Linux box only the Linux
+# one. This workflow builds the SAME client codebase on three native
+# GitHub-hosted runners (one per OS) so all three installers exist for
+# every release, without needing to own all three machines yourself.
+#
+# - Push a tag like v2.0.0 -> builds all three AND publishes a GitHub
+#   Release with all three installers attached.
+# - Manual "Run workflow" -> builds all three as downloadable artifacts
+#   only (no release), for testing the pipeline without cutting a version.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for this test build (no leading v)"
+        required: false
+        default: "0.0.0-dev"
+
+permissions:
+  contents: write # only used by the release job, on tag pushes
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '0.0.0-dev' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build with PyInstaller
+        run: pyinstaller job_hunter.spec --noconfirm
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          JOBHUNTER_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\windows\job_hunter.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JobHunterSetup-windows
+          path: client/packaging/windows/output/*.exe
+
+  build-macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '0.0.0-dev' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build with PyInstaller
+        run: pyinstaller job_hunter.spec --noconfirm
+
+      - name: Build .dmg
+        run: |
+          chmod +x packaging/macos/build_dmg.sh
+          packaging/macos/build_dmg.sh "${{ steps.version.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JobHunter-macos
+          path: client/packaging/macos/output/*.dmg
+
+  build-linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '0.0.0-dev' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build with PyInstaller
+        run: pyinstaller job_hunter.spec --noconfirm
+
+      - name: Build AppImage
+        run: |
+          chmod +x packaging/linux/build_appimage.sh
+          packaging/linux/build_appimage.sh "${{ steps.version.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JobHunter-linux
+          path: client/packaging/linux/output/*.AppImage
+
+  release:
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release with all three installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            artifacts/JobHunterSetup-windows/*.exe \
+            artifacts/JobHunter-macos/*.dmg \
+            artifacts/JobHunter-linux/*.AppImage \
+            --title "Job Hunter ${{ github.ref_name }}" \
+            --generate-notes

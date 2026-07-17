@@ -178,47 +178,23 @@ Naukri page markup (right-click -> Inspect in your browser), and update
 the relevant constant in that one file. No other module hardcodes
 selectors.
 
-## Packaging into a standalone .exe
+## Packaging into an installer (Windows / macOS / Linux)
 
-Build (from the project root, inside the venv):
+The project ships one codebase and three installers - see
+**[BUILD.md](BUILD.md)** for the full picture, including:
 
-```powershell
-.venv\Scripts\python.exe -m PyInstaller job_hunter.spec --noconfirm
-```
-
-Run the built app:
-
-```powershell
-dist\JobHunter\JobHunter.exe
-```
-
-(Or double-click `JobHunter.exe` in Explorer. It's a folder build - the
-exe needs the `_internal` folder sitting next to it, so move/copy the
-whole `dist\JobHunter` folder as one unit, never the exe alone.)
-
-Notes:
-
-- **Requirements on the target machine:** just Google Chrome. Playwright's
-  browser binaries are not bundled; the app launches installed Chrome
-  (`browser.channel = "chrome"`, the default). No Python needed.
-- **Data is fully self-contained and portable:** the packaged app stores
-  everything - `data/` (database + saved Naukri session), `logs/`,
-  `exports/`, `resumes/`, and `config.json` overrides - *next to the
-  exe*, inside `dist\JobHunter\`. Copy that folder to another machine
-  and everything moves with it. This also means the packaged app's data
-  is **separate** from the dev checkout's data: first run of the exe
-  starts fresh (profile, resumes, Naukri login). To carry your dev data
-  over, copy the repo's `data/` folder (and `resumes/`) into
-  `dist\JobHunter\` before first launch.
-- **Folder build on purpose:** a single-file exe would re-extract the
-  bundled Playwright driver (~100 MB) to a temp dir on every launch,
-  adding 10-30 s of startup; the folder build starts instantly.
-- **Anaconda-based Pythons:** the spec explicitly bundles the runtime
-  DLLs Anaconda keeps in `Library/bin` (`sqlite3.dll`, `tcl86t.dll`,
-  `tk86t.dll`, `ffi.dll`, ...) that PyInstaller's scan misses - without
-  them the exe dies at startup with "DLL load failed while importing
-  _sqlite3 / _tkinter / _ctypes". Already handled in `job_hunter.spec`;
-  harmless no-op when building from a standard python.org install.
+- Why one build can't cover all three OSes (PyInstaller can't
+  cross-compile) and how `.github/workflows/build-client.yml` builds
+  all three automatically on a version tag and publishes them as a
+  GitHub Release.
+- Local build steps per OS (Inno Setup on Windows, a `.dmg` script on
+  macOS, an AppImage script on Linux).
+- What's bundled vs. downloaded on first launch (Chromium downloads
+  once, automatically, keeping all three installers small - no manual
+  `playwright install` step for users).
+- Where installed builds keep persistent data per OS (a per-user data
+  directory, not next to the executable - installers place the program
+  itself somewhere not guaranteed writable).
 
 ## Troubleshooting
 

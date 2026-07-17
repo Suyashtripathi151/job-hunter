@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Job Hunter
+Comment=Automates Easy Apply applications on naukri.com
+Exec=JobHunter
+Icon=job-hunter
+Categories=Office;Utility;
+Terminal=false

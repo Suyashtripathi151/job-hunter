@@ -55,6 +55,21 @@ def _ensure_authenticated(api) -> bool:
     return LoginWindow(api, message=login_message).run()
 
 
+def _ensure_browser_ready() -> bool:
+    """First-launch gate: the installers do not bundle Chromium (kept
+    small across all three OS installers), so it must be downloaded
+    once, into Playwright's own per-user cache, before any automation
+    run can work. Returns False only if the user closes the setup
+    window without completing the download."""
+    from automation.browser_bootstrap import is_chromium_installed
+    from gui.browser_setup_window import BrowserSetupWindow
+
+    if is_chromium_installed():
+        return True
+    logger.info("Chromium not yet installed; showing first-run setup window")
+    return BrowserSetupWindow().run()
+
+
 def main() -> int:
     setup_logging()
     logger.info("Job Hunter starting up")
@@ -87,6 +102,10 @@ def main() -> int:
     else:
         logger.warning("server.enabled is false - running in legacy local-only mode "
                        "(no licensing, no AI). Not supported for production builds.")
+
+    if not _ensure_browser_ready():
+        logger.info("Browser setup window closed before completion; exiting")
+        return 1
 
     app = JobHunterApp(api=api)
     app.mainloop()

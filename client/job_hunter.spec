@@ -1,25 +1,38 @@
-# PyInstaller spec for Job Hunter.
+# Cross-platform PyInstaller spec for Job Hunter.
 #
-# Build with:
-#   pyinstaller job_hunter.spec
+# Build (on each OS separately - PyInstaller does not cross-compile;
+# see BUILD.md and .github/workflows/build-client.yml for how all three
+# installers get produced from one codebase):
+#   pyinstaller job_hunter.spec --noconfirm
 #
-# Produces a FOLDER build at dist/JobHunter/ (run dist/JobHunter/JobHunter.exe).
-# Folder mode is deliberate: the bundled Playwright driver is large, and a
-# single-file exe would re-extract it to a temp dir on every launch (slow
-# startup); a folder build starts immediately. The app also stores all its
-# persistent state (data/, logs/, exports/, resumes/, config.json) NEXT TO
-# the exe (see config/config_manager.py frozen-mode handling), so the whole
-# dist/JobHunter folder is self-contained and portable.
+# Produces:
+#   Windows/Linux : a FOLDER build at dist/JobHunter/ (run JobHunter.exe
+#                    or ./JobHunter). Folder mode is deliberate: the
+#                    bundled Playwright driver is sizeable, and a
+#                    single-file exe/binary would re-extract it to a
+#                    temp dir on every launch (slow startup); a folder
+#                    build starts immediately.
+#   macOS         : additionally wraps the folder build into a proper
+#                    dist/JobHunter.app bundle (see BUNDLE() below), the
+#                    form macOS installers (.dmg) expect.
+#
+# Persistent state (SQLite DB, saved browser session, logs, exports,
+# resumes, config.json overrides) lives in a per-user OS data directory
+# resolved at runtime (see config/config_manager.py:_per_user_data_root),
+# NOT next to the executable - installers place the app itself somewhere
+# the user may not be able to write to (Program Files, /Applications, a
+# read-only AppImage mount).
 #
 # Notes:
-# - Playwright's BROWSER binaries are NOT bundled. The app launches your
-#   installed Google Chrome by default (browser.channel = "chrome"); no
-#   `playwright install` needed as long as Chrome is present. The
-#   Playwright Python driver itself IS bundled via collect_data_files.
+# - Playwright's BROWSER binaries (Chromium) are NOT bundled here - they
+#   download once on first launch (see automation/browser_bootstrap.py),
+#   keeping all three installers small. The Playwright Python driver
+#   itself IS bundled via collect_data_files.
 # - customtkinter ships theme/font assets as package data;
 #   collect_data_files pulls those in automatically.
-# - config/default_config.json and database/schema.sql are read at runtime
-#   via bundle-relative paths, so they're added explicitly to `datas`.
+# - config/default_config.json and database/schema.sql are read at
+#   runtime via bundle-relative paths, so they're added explicitly to
+#   `datas`.
 
 import os
 import sys
@@ -28,28 +41,30 @@ from PyInstaller.utils.hooks import collect_data_files
 
 block_cipher = None
 
-# Anaconda-based Pythons keep several C-extension runtime DLLs in
-# Library/bin, a location PyInstaller's dependency scan doesn't cover -
-# without these the built exe dies on startup with "DLL load failed
-# while importing _sqlite3" / "_tkinter" / etc. (both observed when
-# building from this machine's Anaconda-derived venv). No-op on
-# non-Anaconda Pythons (the files simply won't exist there, and
-# PyInstaller's normal scan finds everything).
+# One PNG source icon; PyInstaller converts it to .ico (Windows) / .icns
+# (macOS) automatically via Pillow (already a project dependency) - no
+# need to maintain separate per-OS icon files. Swap this file for real
+# branding whenever it's ready; falls back to no icon if it's missing.
+_ICON_PNG = "packaging/icons/icon.png"
+ICON = _ICON_PNG if os.path.exists(_ICON_PNG) else None
+
+# Anaconda-based Pythons on Windows keep several C-extension runtime
+# DLLs in Library/bin, a location PyInstaller's dependency scan doesn't
+# cover - without them the built exe dies on startup with "DLL load
+# failed while importing _sqlite3" / "_tkinter" / etc. No-op on
+# non-Windows and non-Anaconda Pythons (the files simply won't exist,
+# and PyInstaller's normal scan finds everything).
 _CONDA_RUNTIME_DLLS = [
-    "sqlite3.dll",     # _sqlite3 (the app's local database)
-    "tcl86t.dll",      # _tkinter (the GUI)
-    "tk86t.dll",       # _tkinter (the GUI)
-    "ffi.dll",         # _ctypes (conda's _ctypes.pyd links plain ffi.dll)
-    "ffi-7.dll",       # _ctypes (other conda builds)
-    "ffi-8.dll",       # _ctypes (other conda builds)
-    "libbz2.dll",      # _bz2
-    "liblzma.dll",     # _lzma
+    "sqlite3.dll", "tcl86t.dll", "tk86t.dll",
+    "ffi.dll", "ffi-7.dll", "ffi-8.dll",
+    "libbz2.dll", "liblzma.dll",
 ]
 binaries = []
-for _dll in _CONDA_RUNTIME_DLLS:
-    _path = os.path.join(sys.base_prefix, "Library", "bin", _dll)
-    if os.path.exists(_path):
-        binaries.append((_path, "."))
+if sys.platform == "win32":
+    for _dll in _CONDA_RUNTIME_DLLS:
+        _path = os.path.join(sys.base_prefix, "Library", "bin", _dll)
+        if os.path.exists(_path):
+            binaries.append((_path, "."))
 
 datas = []
 datas += collect_data_files("customtkinter")
@@ -59,10 +74,16 @@ datas += [
     ("database/schema.sql", "database"),
 ]
 
-hidden_imports = [
-    "playwright.async_api",
-    "plyer.platforms.win.notification",
-]
+# plyer (desktop notifications) needs its concrete backend as a hidden
+# import per OS - it isn't discoverable via static analysis since plyer
+# picks it at runtime based on sys.platform.
+hidden_imports = ["playwright.async_api"]
+if sys.platform == "win32":
+    hidden_imports.append("plyer.platforms.win.notification")
+elif sys.platform == "darwin":
+    hidden_imports.append("plyer.platforms.macosx.notification")
+else:
+    hidden_imports.append("plyer.platforms.linux.notification")
 
 a = Analysis(
     ["main.py"],
@@ -98,7 +119,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=None,
+    icon=ICON,
 )
 
 coll = COLLECT(
@@ -111,3 +132,23 @@ coll = COLLECT(
     upx_exclude=[],
     name="JobHunter",
 )
+
+if sys.platform == "darwin":
+    # Wraps the folder build into a real macOS .app bundle - the form
+    # Finder, Launchpad, and .dmg installers expect. Unsigned: Gatekeeper
+    # will show an "unidentified developer" warning until this is
+    # code-signed + notarized with a paid Apple Developer account (see
+    # BUILD.md); users can still open it via right-click -> Open.
+    app = BUNDLE(
+        coll,
+        name="JobHunter.app",
+        icon=ICON,
+        bundle_identifier="com.jobhunter.client",
+        info_plist={
+            "CFBundleName": "Job Hunter",
+            "CFBundleDisplayName": "Job Hunter",
+            "CFBundleShortVersionString": "2.0.0",
+            "NSHighResolutionCapable": True,
+            "LSApplicationCategoryType": "public.app-category.productivity",
+        },
+    )
