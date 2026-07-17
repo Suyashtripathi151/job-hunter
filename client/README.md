@@ -16,9 +16,11 @@ filters and preferences you configure once.
 - It reuses your logged-in browser session (stored locally in
   `data/browser_profile/`) so you don't have to log in every run - exactly
   like staying logged into Naukri in your normal browser.
-- All data (profile, resumes, filters, applied-job history, logs) stays
-  on your machine in a local SQLite database. Nothing is sent anywhere
-  except to naukri.com itself, via a normal browser session.
+- Profile, resumes, filters, and applied-job history stay on your
+  machine in a local SQLite database. The app additionally talks to the
+  Job Hunter backend for **account licensing, usage limits, AI question
+  answering, and your screening-answer memory** (see "Account &
+  licensing" below) - AI API keys never live on your machine.
 - Automating a site is subject to that site's Terms of Service. You are
   responsible for using this tool in a way that complies with Naukri's
   terms and for keeping your usage reasonable (the built-in delays, daily
@@ -36,18 +38,25 @@ filters and preferences you configure once.
 ## Project structure
 
 ```
-job-hunter/
-  main.py                  Entry point
+client/
+  main.py                  Entry point (sign-in gate, then GUI)
   requirements.txt
   job_hunter.spec           PyInstaller build spec
   config/
-    default_config.json     Baseline app settings
+    default_config.json     Baseline app settings (incl. server.base_url)
     config_manager.py       Loads/merges config.json overrides
+  api/
+    client.py                Backend HTTP client (JWT + auto token refresh)
+    session_store.py         Tokens + cached license (data/session.json)
+    license.py                Offline-grace evaluation
+    outbox.py                 Durable retry queue for offline reports
+    sync.py                   Answer-memory sync with the server
   database/
     schema.sql               SQLite schema
     db_manager.py             All CRUD access, single connection, thread-safe
   models/                    Typed dataclasses (Profile, JobFilters, ...)
   automation/
+    backend_ai.py              Server-proxied AI question answering
     browser_manager.py        Playwright lifecycle + persistent session
     human_behavior.py         Randomized delay / scroll / mouse movement
     naukri_selectors.py       Every CSS/text selector, centralized
@@ -107,8 +116,26 @@ On first run the app creates `data/`, `logs/`, `exports/`, and
 `resumes/` next to `main.py`, plus a local SQLite database at
 `data/job_hunter.db`.
 
+### Account & licensing
+
+On launch the app shows a **sign-in window**: use the account an admin
+created for you in the Job Hunter admin panel. The server address comes
+from `server.base_url` in `config/default_config.json` (override it in
+`config.json` next to the app).
+
+- Your plan controls the **daily application cap** and **AI request
+  limits**; the server enforces them regardless of local settings (your
+  local "Maximum Applications per Day" can only lower the effective cap).
+- If the server is unreachable, the app still opens within a grace
+  window (default 72 h), but **starting a run requires the server**.
+  If the connection drops mid-run, submissions queue locally and the
+  run pauses/stops after a few unreported applications.
+- Check plan, expiry, and today's usage in **Settings -> Account &
+  Subscription**.
+
 ### First-time setup checklist
 
+0. **Sign in** with your Job Hunter account when the app starts.
 1. **My Profile** tab - fill in your details and click *Save Profile*.
 2. **Resume** tab - upload one or more resumes and tag each with
    keywords (e.g. `AI.pdf` -> `python, ml, ai`); mark one as *Default*.

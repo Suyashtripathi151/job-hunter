@@ -2,13 +2,22 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-data/
-logs/*.log
-exports/*.csv
-resumes/*
-!resumes/.gitkeep
-browser_profile/
-config/config.json
-*.spec.bak
 build/
 dist/
+*.spec.bak
+
+# --- client runtime state (lives next to client/main.py) ---
+data/
+client/logs/*.log
+client/exports/*.csv
+client/resumes/*
+!client/resumes/.gitkeep
+browser_profile/
+client/config/config.json
+
+# --- server ---
+server/.env
+server/*.db
+server/app/static/admin/
+node_modules/
+server/admin-ui/dist/
