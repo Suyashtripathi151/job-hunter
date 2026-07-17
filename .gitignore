@@ -14,10 +14,3 @@ client/resumes/*
 !client/resumes/.gitkeep
 browser_profile/
 client/config/config.json
-
-# --- server ---
-server/.env
-server/*.db
-# Built admin panel (compiled from server/admin-ui by `npm run build`).
-server/app/static/admin/
-node_modules/
