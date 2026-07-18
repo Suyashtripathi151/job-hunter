@@ -36,7 +36,19 @@ artifacts, no release is created.
 
 ## Building one locally (for testing on that OS)
 
-Common first step, all OSes:
+`build.py` wraps everything below into one OS-aware command: creates
+`.venv`, installs `requirements.txt`, runs PyInstaller, then builds
+that OS's installer (`iscc` / `build_dmg.sh` / `build_appimage.sh`).
+Run it **on each OS** you want to ship for — it never cross-compiles:
+
+```bash
+cd client
+python build.py                  # folder build + this OS's installer
+python build.py --version 2.1.0  # override the version string
+python build.py --no-installer   # folder build only
+```
+
+Manual equivalent, if you'd rather run each step yourself:
 
 ```bash
 cd client
@@ -49,7 +61,8 @@ pyinstaller job_hunter.spec --noconfirm
 That alone produces a runnable folder build (`dist/JobHunter/`, or
 `dist/JobHunter.app` on macOS) — enough to test the app itself. Each
 OS's actual installer needs one more step, using **that OS's own
-tooling** (none of these run cross-platform):
+tooling** (none of these run cross-platform; `build.py` picks the
+right one automatically):
 
 **Windows** — [Inno Setup](https://jrsoftware.org/isinfo.php):
 ```powershell
