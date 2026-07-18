@@ -1,11 +1,12 @@
 """Typed errors raised by api.client.ApiClient.
 
 Callers map these to behavior:
-  ApiUnreachable  -> offline handling (grace window, outbox, degrade AI)
-  ApiAuthError    -> session ended; user must log in again
-  ApiLicenseError -> subscription problem; stop operating and show why
-  ApiQuotaError   -> a cap was hit; stop the consuming activity
-  ApiHttpError    -> anything else (bug/version skew); surfaced as-is
+  ApiUnreachable         -> offline handling (grace window, outbox, degrade AI)
+  ApiAuthError           -> session ended; user must log in again
+  ApiEmailNotVerifiedError -> login blocked until the account's email is confirmed
+  ApiLicenseError        -> subscription problem; stop operating and show why
+  ApiQuotaError          -> a cap was hit; stop the consuming activity
+  ApiHttpError           -> anything else (bug/version skew); surfaced as-is
 """
 
 from __future__ import annotations
@@ -23,6 +24,15 @@ class ApiAuthError(ApiError):
     def __init__(self, code: str = "not_authenticated"):
         super().__init__(f"authentication failed: {code}")
         self.code = code
+
+
+class ApiEmailNotVerifiedError(ApiError):
+    """Login rejected because the account's email hasn't been confirmed
+    yet. Distinct from ApiAuthError so the login window can offer a
+    "resend verification email" action instead of just "log in again"."""
+
+    def __init__(self):
+        super().__init__("email not verified")
 
 
 class ApiLicenseError(ApiError):

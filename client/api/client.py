@@ -20,7 +20,14 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from api.errors import ApiAuthError, ApiHttpError, ApiLicenseError, ApiQuotaError, ApiUnreachable
+from api.errors import (
+    ApiAuthError,
+    ApiEmailNotVerifiedError,
+    ApiHttpError,
+    ApiLicenseError,
+    ApiQuotaError,
+    ApiUnreachable,
+)
 from api.session_store import SessionStore
 from config.config_manager import config
 from utils.logger import get_logger
@@ -120,6 +127,8 @@ class ApiClient:
                 if _allow_refresh and self._try_refresh():
                     return self._request(method, path, payload, params, auth, timeout, _allow_refresh=False)
                 raise ApiAuthError(code or "not_authenticated")
+            if exc.code == 403 and code == "email_not_verified":
+                raise ApiEmailNotVerifiedError()
             if exc.code == 403 and code in _LICENSE_ERROR_CODES:
                 raise ApiLicenseError(code, detail)
             if exc.code == 426:
@@ -193,6 +202,13 @@ class ApiClient:
         )
         self._store_bundle(bundle)
         return bundle
+
+    def signup(self, email: str, password: str, full_name: str = "") -> None:
+        self._request("POST", "/auth/signup", {"email": email, "password": password, "full_name": full_name},
+                      auth=False)
+
+    def resend_verification(self, email: str) -> None:
+        self._request("POST", "/auth/resend-verification", {"email": email}, auth=False)
 
     def logout(self) -> None:
         refresh_token = self.session.refresh_token
