@@ -16,6 +16,7 @@ import customtkinter as ctk
 from api.client import ApiClient
 from api.errors import ApiAuthError, ApiError, ApiLicenseError, ApiUnreachable
 from config.config_manager import config
+from gui.assets import get_logo_image, set_window_icon
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -31,15 +32,20 @@ class LoginWindow(ctk.CTk):
         self.success = False
 
         ctk.set_appearance_mode(config.get("app.theme", "dark"))
-        self.title("Job Hunter - Sign In")
-        self.geometry("440x460")
+        self.title("Job-Hunter — Sign In")
+        self.geometry("440x500")
         self.resizable(False, False)
+        set_window_icon(self)
 
         frame = ctk.CTkFrame(self, corner_radius=12)
         frame.pack(fill="both", expand=True, padx=24, pady=24)
 
-        ctk.CTkLabel(frame, text="Job Hunter", font=ctk.CTkFont(size=22, weight="bold")).pack(pady=(24, 2))
-        ctk.CTkLabel(frame, text="Sign in with your Job Hunter account", text_color="#a0a0a0").pack(pady=(0, 14))
+        logo = get_logo_image("icon_256.png", (64, 64))
+        if logo is not None:
+            ctk.CTkLabel(frame, image=logo, text="").pack(pady=(20, 4))
+
+        ctk.CTkLabel(frame, text="Job-Hunter", font=ctk.CTkFont(size=22, weight="bold")).pack(pady=(0, 2))
+        ctk.CTkLabel(frame, text="Sign in with your Job-Hunter account", text_color="#a0a0a0").pack(pady=(0, 14))
 
         ctk.CTkLabel(frame, text="Server", text_color="#a0a0a0", anchor="w").pack(fill="x", padx=4)
         self.server_entry = ctk.CTkEntry(

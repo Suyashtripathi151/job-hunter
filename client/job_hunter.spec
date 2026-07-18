@@ -34,6 +34,7 @@
 #   runtime via bundle-relative paths, so they're added explicitly to
 #   `datas`.
 
+import glob
 import os
 import sys
 
@@ -73,6 +74,10 @@ datas += [
     ("config/default_config.json", "config"),
     ("database/schema.sql", "database"),
 ]
+# Branding PNG/ICO files read at runtime by gui/assets.py - same
+# bundle-relative resolution as the two entries above.
+datas += [(f, "assets/branding") for f in glob.glob(os.path.join("assets", "branding", "*"))
+          if not f.endswith(".py")]
 
 # plyer (desktop notifications) needs its concrete backend as a hidden
 # import per OS - it isn't discoverable via static analysis since plyer

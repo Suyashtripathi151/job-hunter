@@ -11,9 +11,11 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from config.config_manager import config
+from gui.assets import get_logo_image
 from gui.widgets.form_helpers import action_button, labeled_checkbox, labeled_combo, labeled_entry, section_label
 from models.ai_settings import AISettings, POSITIVITY_LABELS
 from utils.validators import parse_int
+from utils.version import APP_VERSION
 
 THEME_CHOICES = ["dark", "light", "system"]
 COLOR_THEME_CHOICES = ["blue", "green", "dark-blue"]
@@ -119,6 +121,26 @@ class SettingsTab(ctk.CTkFrame):
         maint_row.grid(row=row, column=0, columnspan=2, sticky="w", padx=10, pady=10); row += 1
         ctk.CTkButton(
             maint_row, text="Reset Saved Naukri Session", fg_color="#8a2b2b", command=self._reset_session
+        ).pack(side="left", padx=4)
+
+        section_label(s, "About", row); row += 1
+        about_row = ctk.CTkFrame(s, fg_color="transparent")
+        about_row.grid(row=row, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 10)); row += 1
+        logo = get_logo_image("icon_64.png", (32, 32))
+        if logo is not None:
+            ctk.CTkLabel(about_row, image=logo, text="").pack(side="left", padx=(0, 10))
+        about_text = ctk.CTkFrame(about_row, fg_color="transparent")
+        about_text.pack(side="left")
+        ctk.CTkLabel(
+            about_text, text=f"Job-Hunter v{APP_VERSION}", font=ctk.CTkFont(weight="bold"), anchor="w",
+        ).pack(anchor="w")
+        ctk.CTkLabel(about_text, text="© 2026 JesterClub", text_color="#a0a0a0", anchor="w").pack(anchor="w")
+
+        about_buttons = ctk.CTkFrame(s, fg_color="transparent")
+        about_buttons.grid(row=row, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 10)); row += 1
+        ctk.CTkButton(about_buttons, text="About", command=self.app.open_about).pack(side="left", padx=4)
+        ctk.CTkButton(
+            about_buttons, text="☕ Buy Me a Coffee", command=self.app.open_buy_me_a_coffee,
         ).pack(side="left", padx=4)
 
     def load(self) -> None:

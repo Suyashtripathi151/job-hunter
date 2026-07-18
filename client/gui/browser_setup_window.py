@@ -11,6 +11,7 @@ import customtkinter as ctk
 
 from automation.browser_bootstrap import install_chromium
 from config.config_manager import config
+from gui.assets import get_logo_image, set_window_icon
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -25,14 +26,19 @@ class BrowserSetupWindow(ctk.CTk):
         self.success = False
 
         ctk.set_appearance_mode(config.get("app.theme", "dark"))
-        self.title("Job Hunter - First-Time Setup")
-        self.geometry("440x220")
+        self.title("Job-Hunter — First-Time Setup")
+        self.geometry("440x280")
         self.resizable(False, False)
+        set_window_icon(self)
 
         frame = ctk.CTkFrame(self, corner_radius=12)
         frame.pack(fill="both", expand=True, padx=24, pady=24)
 
-        ctk.CTkLabel(frame, text="Setting up Job Hunter", font=ctk.CTkFont(size=18, weight="bold")).pack(pady=(20, 6))
+        logo = get_logo_image("icon_256.png", (48, 48))
+        if logo is not None:
+            ctk.CTkLabel(frame, image=logo, text="").pack(pady=(16, 4))
+
+        ctk.CTkLabel(frame, text="Setting up Job-Hunter", font=ctk.CTkFont(size=18, weight="bold")).pack(pady=(0, 6))
         self.status_label = ctk.CTkLabel(
             frame, text="Downloading browser components (one-time, ~150 MB)...",
             wraplength=360, justify="left",

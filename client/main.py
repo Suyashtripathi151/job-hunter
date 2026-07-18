@@ -75,6 +75,9 @@ def main() -> int:
     logger.info("Job Hunter starting up")
     logger.info("Data directory: %s", config.resolve_path("app.data_dir"))
 
+    from gui.splash_window import SplashWindow
+    SplashWindow().run()
+
     # Initializes the SQLite schema before the GUI touches it.
     db = DatabaseManager()
 

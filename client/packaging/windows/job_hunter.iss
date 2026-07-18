@@ -17,7 +17,7 @@
 #if MyAppVersion == ""
   #define MyAppVersion "2.0.0"
 #endif
-#define MyAppPublisher "Job Hunter"
+#define MyAppPublisher "JesterClub"
 #define MyAppExeName "JobHunter.exe"
 #define SourceDir "..\..\dist\JobHunter"
 
