@@ -40,7 +40,7 @@
   },
   "server": {
     "enabled": true,
-    "base_url": "http://127.0.0.1:8000",
+    "base_url": "",
     "allow_insecure": false,
     "offline_grace_hours": 72,
     "max_unreported_applications": 3,

@@ -1,6 +1,11 @@
 """Blocking login window shown before the main app when the user has no
 valid session. Network calls run on a worker thread so the window stays
-responsive; results are marshalled back via after()."""
+responsive; results are marshalled back via after().
+
+The Server field makes the backend address a per-install, in-UI setting
+rather than something baked into the build - the same installer works
+against any deployment; whoever hands a user their login also tells
+them the server address once, and it's remembered after that."""
 
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ class LoginWindow(ctk.CTk):
 
         ctk.set_appearance_mode(config.get("app.theme", "dark"))
         self.title("Job Hunter - Sign In")
-        self.geometry("420x400")
+        self.geometry("440x460")
         self.resizable(False, False)
 
         frame = ctk.CTkFrame(self, corner_radius=12)
@@ -36,35 +41,51 @@ class LoginWindow(ctk.CTk):
         ctk.CTkLabel(frame, text="Job Hunter", font=ctk.CTkFont(size=22, weight="bold")).pack(pady=(24, 2))
         ctk.CTkLabel(frame, text="Sign in with your Job Hunter account", text_color="#a0a0a0").pack(pady=(0, 14))
 
-        self.email_entry = ctk.CTkEntry(frame, placeholder_text="Email", width=300)
-        self.email_entry.pack(pady=6)
+        ctk.CTkLabel(frame, text="Server", text_color="#a0a0a0", anchor="w").pack(fill="x", padx=4)
+        self.server_entry = ctk.CTkEntry(
+            frame, placeholder_text="https://api.yourcompany.com", width=300,
+        )
+        if self.api.base_url:
+            self.server_entry.insert(0, self.api.base_url)
+        self.server_entry.pack(pady=(2, 12))
+
+        ctk.CTkLabel(frame, text="Email", text_color="#a0a0a0", anchor="w").pack(fill="x", padx=4)
+        self.email_entry = ctk.CTkEntry(frame, placeholder_text="you@example.com", width=300)
+        self.email_entry.pack(pady=(2, 8))
+
+        ctk.CTkLabel(frame, text="Password", text_color="#a0a0a0", anchor="w").pack(fill="x", padx=4)
         self.password_entry = ctk.CTkEntry(frame, placeholder_text="Password", show="*", width=300)
-        self.password_entry.pack(pady=6)
+        self.password_entry.pack(pady=(2, 6))
         self.password_entry.bind("<Return>", lambda _e: self._on_login())
 
-        self.status_label = ctk.CTkLabel(frame, text=message, text_color="#e0a000", wraplength=300)
+        self.status_label = ctk.CTkLabel(frame, text=message, text_color="#e0a000", wraplength=340, justify="left")
         self.status_label.pack(pady=(8, 0))
 
         self.login_button = ctk.CTkButton(frame, text="Sign In", width=300, command=self._on_login)
         self.login_button.pack(pady=14)
 
-        server_label = str(config.get("server.base_url", ""))
-        ctk.CTkLabel(frame, text=f"Server: {server_label}", text_color="#707070",
-                     font=ctk.CTkFont(size=11)).pack(side="bottom", pady=(0, 10))
-
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def run(self) -> bool:
-        self.email_entry.focus()
+        (self.email_entry if self.api.base_url else self.server_entry).focus()
         self.mainloop()
         return self.success
 
     def _on_login(self) -> None:
+        server_url = self.server_entry.get().strip()
         email = self.email_entry.get().strip()
         password = self.password_entry.get()
+
+        try:
+            self.api.set_base_url(server_url)
+        except ValueError as exc:
+            self._set_status(str(exc), error=True)
+            return
+
         if not email or not password:
             self._set_status("Enter your email and password.", error=True)
             return
+
         self.login_button.configure(state="disabled", text="Signing in...")
         self._set_status("")
         threading.Thread(target=self._login_worker, args=(email, password), daemon=True).start()
@@ -77,7 +98,8 @@ class LoginWindow(ctk.CTk):
         except ApiLicenseError as exc:
             self.after(0, self._login_failed, str(exc))
         except ApiUnreachable:
-            self.after(0, self._login_failed, "Cannot reach the server. Check your connection and try again.")
+            self.after(0, self._login_failed,
+                      "Cannot reach that server. Check the address and your connection, then try again.")
         except ApiError as exc:
             self.after(0, self._login_failed, f"Login failed: {exc}")
         except Exception as exc:  # never leave the button stuck

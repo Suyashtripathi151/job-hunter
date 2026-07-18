@@ -43,7 +43,7 @@ client/
   requirements.txt
   job_hunter.spec           PyInstaller build spec
   config/
-    default_config.json     Baseline app settings (incl. server.base_url)
+    default_config.json     Baseline app settings
     config_manager.py       Loads/merges config.json overrides
   api/
     client.py                Backend HTTP client (JWT + auto token refresh)
@@ -118,10 +118,13 @@ On first run the app creates `data/`, `logs/`, `exports/`, and
 
 ### Account & licensing
 
-On launch the app shows a **sign-in window**: use the account an admin
-created for you in the Job Hunter admin panel. The server address comes
-from `server.base_url` in `config/default_config.json` (override it in
-`config.json` next to the app).
+On launch the app shows a **sign-in window** with a **Server** field
+(the backend address), plus email/password. Enter the address your
+admin gave you the first time - it's validated and remembered after
+that (no need to type it again, and no config file to hand-edit). Then
+sign in with the account created for you in the Job Hunter admin panel.
+The address must be `https://` for any non-localhost server (plain
+`http://` is only accepted for `localhost`/`127.0.0.1`, for local dev).
 
 - Your plan controls the **daily application cap** and **AI request
   limits**; the server enforces them regardless of local settings (your

@@ -41,19 +41,50 @@ class ApiClient:
     def __init__(self, session: SessionStore | None = None):
         self.session = session or SessionStore()
         self._refresh_lock = threading.Lock()
-        base_url = str(config.get("server.base_url", "") or "").rstrip("/")
-        if base_url.startswith("http://") and not config.get("server.allow_insecure", False):
-            host = urllib.parse.urlparse(base_url).hostname or ""
-            if host not in ("localhost", "127.0.0.1"):
-                raise ValueError(
-                    "server.base_url uses plain http:// to a remote host; refusing to send "
-                    "credentials in cleartext. Use https:// or set server.allow_insecure for dev."
-                )
-        self.base_url = base_url
+        self.base_url = ""
+        configured = str(config.get("server.base_url", "") or "").rstrip("/")
+        if configured:
+            try:
+                self.set_base_url(configured, persist=False)
+            except ValueError as exc:
+                # A build is never shipped with a bad URL baked in on
+                # purpose - this only fires if someone hand-edited
+                # config.json badly. Don't crash the app over it; clear
+                # it so the login window's server field starts empty
+                # and the user can type a working one.
+                logger.warning("Ignoring invalid configured server.base_url (%s): %s", configured, exc)
 
     @property
     def enabled(self) -> bool:
         return bool(config.get("server.enabled", False)) and bool(self.base_url)
+
+    def set_base_url(self, url: str, persist: bool = True) -> None:
+        """Validates and applies a new backend address - this is what
+        the login window's "Server" field calls, so end users configure
+        the backend per-install from the UI instead of a URL being baked
+        into the build (one installer then works for any deployment).
+        Raises ValueError with a user-facing message on anything invalid;
+        callers show that inline rather than letting it propagate."""
+        url = (url or "").strip().rstrip("/")
+        if not url:
+            raise ValueError("Enter your Job Hunter server address.")
+        if "://" not in url:
+            # Friendly default for less technical users who just type a
+            # bare host/IP: assume https:// unless it's plainly local.
+            host_only = url.split("/")[0].split(":")[0]
+            url = ("http://" if host_only in ("localhost", "127.0.0.1") else "https://") + url
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("Enter a valid server address, e.g. https://api.yourcompany.com")
+        if parsed.scheme == "http" and not config.get("server.allow_insecure", False):
+            if parsed.hostname not in ("localhost", "127.0.0.1"):
+                raise ValueError(
+                    "This address uses plain http://, which would send your login in "
+                    "cleartext. Use https:// (or localhost for local testing)."
+                )
+        self.base_url = url
+        if persist:
+            config.set("server.base_url", url, persist=True)
 
     # ------------------------------------------------------------------ #
     # Transport

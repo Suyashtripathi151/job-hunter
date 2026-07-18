@@ -30,7 +30,7 @@ def _ensure_authenticated(api) -> bool:
     from gui.login_window import LoginWindow
 
     login_message = ""
-    if api.session.refresh_token:
+    if api.session.refresh_token and api.base_url:
         try:
             license_payload = api.get_license()
             api.refresh_client_flags()
@@ -91,7 +91,12 @@ def main() -> int:
         return 1
 
     api = ApiClient()
-    if api.enabled:
+    # Gate on the config TOGGLE, not api.enabled (which also requires a
+    # base_url) - a fresh install has no server address configured yet
+    # (the user enters it in the login window's Server field), and that
+    # must still route through the login flow rather than silently
+    # falling into legacy local-only mode.
+    if config.get("server.enabled", False):
         if not _ensure_authenticated(api):
             logger.info("Login window closed without signing in; exiting")
             return 1

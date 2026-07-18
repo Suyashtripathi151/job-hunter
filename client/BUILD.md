@@ -106,12 +106,17 @@ Delete it manually for a full reset.
 
 ## Pointing the client at your backend
 
-Before shipping, set the backend URL in
-`client/config/default_config.json` → `server.base_url` (defaults to
-`http://127.0.0.1:8000`, fine for local dev only). For a real
-deployment this must be `https://...` — the client refuses plain
-`http://` to any non-localhost host to avoid sending credentials in
-cleartext.
+**Nothing to configure before building.** The backend address is not
+baked into the installer at all — the same installer works against any
+deployment. On first launch, the login window has a **Server** field
+where the user (or whoever hands them their login) enters the backend's
+address once; it's validated and remembered from then on (stored in the
+per-user config, not the install directory, so it survives upgrades).
+
+For a real deployment the address must be `https://...` — the client
+refuses plain `http://` to any non-localhost host, to avoid sending
+login credentials in cleartext. `http://` is only accepted for
+`localhost`/`127.0.0.1`, which is what local development uses.
 
 ## Code signing (optional, not yet configured)
 
