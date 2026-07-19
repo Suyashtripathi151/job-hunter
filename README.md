@@ -8,7 +8,7 @@ is the **client** of a three-repo system:
 |---|---|
 | **job-hunter** (this repo) | Desktop client — CustomTkinter GUI + Playwright automation, packaged with PyInstaller. Installed on each user's machine. |
 | **job-hunter-server** | FastAPI backend — auth/licensing, subscriptions, usage quotas, AI proxying, answer memory, audit logs. Always running. |
-| **job-hunter-admin** | React admin panel — served by the backend at `/admin`. |
+| **job-hunter-admin** | React app (public site + admin panel) — served by the backend at the site root. |
 
 At runtime there are **two processes**: the backend server (which also
 serves the admin panel) and this client on the user's device. The client
@@ -46,4 +46,4 @@ cd client
 ## Related repos
 
 - Backend: `job-hunter-server` (run this first; it must be reachable)
-- Admin panel: `job-hunter-admin` (build it into the backend; open `/admin`)
+- Admin panel: `job-hunter-admin` (build it into the backend; open `/`, sign in at `/admin/login`)
