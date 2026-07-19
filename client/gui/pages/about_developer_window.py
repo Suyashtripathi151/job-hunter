@@ -4,6 +4,7 @@ import customtkinter as ctk
 
 from gui.assets import get_logo_image
 from gui.pages.base_page_window import StaticPageWindow
+from gui.widgets.link_label import LinkLabel
 
 
 class AboutDeveloperWindow(StaticPageWindow):
@@ -14,18 +15,24 @@ class AboutDeveloperWindow(StaticPageWindow):
         if logo is not None:
             ctk.CTkLabel(self.body, image=logo, text="").pack(pady=(4, 10))
 
-        ctk.CTkLabel(self.body, text="JesterClub", font=ctk.CTkFont(size=18, weight="bold")).pack()
+        ctk.CTkLabel(self.body, text="Suyash Tripathi", font=ctk.CTkFont(size=18, weight="bold")).pack()
+        ctk.CTkLabel(self.body, text="Software Engineer - JesterClub", text_color="#a0a0a0").pack(pady=(0, 12))
 
-        self.add_placeholder_notice(
-            "Placeholder bio — replace with the real developer/company introduction before release.",
+        self.add_paragraph(
+            "I'm a software engineer working across Java, Go, and Python, with a "
+            "particular interest in cybersecurity and computer networking. Job-Hunter "
+            "started as a personal project to automate my own repetitive job-application "
+            "grind on Naukri - after it kept saving me hours every week, I decided to "
+            "clean it up and share it so it could do the same for other job seekers.",
         )
         self.add_paragraph(
-            "JesterClub is an independent software studio building small, focused tools "
-            "that remove tedious manual work from everyday tasks. Job-Hunter is our first "
-            "public product, born out of the frustration of filling out the same job "
-            "application form for the hundredth time.",
+            "JesterClub is the name I build and ship personal projects under. Job-Hunter "
+            "is the first of them to go public.",
         )
-        self.add_paragraph(
-            "We're a small team who cares about shipping things that actually work, and "
-            "about being upfront when something is still a placeholder (like this page).",
-        )
+
+        self.add_heading("Connect")
+        LinkLabel(
+            self.body, "linkedin.com/in/suyash-tripathi-3b2345239",
+            "https://www.linkedin.com/in/suyash-tripathi-3b2345239",
+        ).pack(anchor="w", pady=(0, 4))
+        LinkLabel(self.body, "suyasht786@gmail.com", "mailto:suyasht786@gmail.com").pack(anchor="w")

@@ -4,8 +4,18 @@ across app restarts. The refresh token is the only long-lived secret on
 disk; a stolen copy is single-use (the server rotates on refresh and
 revokes the chain on replay).
 
+"Remember Me" (see login_window.py) controls whether that session
+survives to the next launch at all - unchecked, the login/user/license
+fields are kept in memory for the current run (so the app keeps working
+normally) but are never written to disk, and any previously-persisted
+copy is wiped immediately. No password is ever stored, on disk or in
+memory, by this or any other part of the client - that would be a
+strictly worse secret to leak than a single-use refresh token.
+
 Also owns the per-install machine_id (random UUID) sent as device info
-at login so the admin panel can tell devices apart.
+at login so the admin panel can tell devices apart; the machine id is
+never dropped by "Remember Me" since it's an install identifier, not a
+credential.
 """
 
 from __future__ import annotations
@@ -17,12 +27,15 @@ from pathlib import Path
 
 from config.config_manager import config
 
+_SESSION_FIELDS = ("access_token", "refresh_token", "user", "license", "license_fetched_at")
+
 
 class SessionStore:
     def __init__(self, path: Path | None = None):
         self._path = path or (config.resolve_path("app.data_dir") / "session.json")
         self._lock = threading.Lock()
         self._data: dict = {}
+        self._persist_session = True
         self._load()
 
     def _load(self) -> None:
@@ -34,8 +47,20 @@ class SessionStore:
 
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        on_disk = self._data
+        if not self._persist_session:
+            on_disk = {k: v for k, v in self._data.items() if k not in _SESSION_FIELDS}
         with open(self._path, "w", encoding="utf-8") as fh:
-            json.dump(self._data, fh, indent=2)
+            json.dump(on_disk, fh, indent=2)
+
+    def set_remember_me(self, remember: bool) -> None:
+        """Call before login. When False, this run's session (including
+        anything a previous "remembered" login already wrote) never
+        touches disk; the app still works normally until it's closed."""
+        with self._lock:
+            self._persist_session = remember
+            if not remember:
+                self._save()
 
     # ------------------------------------------------------------------ #
 

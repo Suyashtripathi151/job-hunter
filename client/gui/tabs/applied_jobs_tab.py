@@ -1,7 +1,13 @@
-"""Applied Jobs tab: local history of every application attempt, with CSV export."""
+"""Applied Jobs tab: history of every application attempt, with CSV export.
+
+Reads from the server (the centralized, multi-device source of truth)
+whenever the API is reachable, falling back to the local applied_jobs
+cache - which exists only so the automation engine can dedupe/apply
+offline - when it isn't."""
 
 from __future__ import annotations
 
+import threading
 import webbrowser
 from tkinter import messagebox
 
@@ -9,6 +15,9 @@ import customtkinter as ctk
 
 from gui.widgets.table import DataTable
 from utils.csv_export import export_rows_to_csv
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 COLUMNS = [
     ("company", "Company", 160), ("role", "Role", 220), ("location", "Location", 140),
@@ -22,6 +31,7 @@ class AppliedJobsTab(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.app = app
         self.db = app.db
+        self._rows: list[dict] = []
         self._build()
         self.refresh()
 
@@ -45,7 +55,22 @@ class AppliedJobsTab(ctk.CTkFrame):
         self.table.bind_double_click(self._open_link_row)
 
     def refresh(self) -> None:
-        rows = self.db.get_applied_jobs()
+        api = getattr(self.app, "api", None)
+        if api is not None and api.enabled:
+            threading.Thread(target=self._refresh_worker, args=(api,), daemon=True).start()
+        else:
+            self._apply_rows(self.db.get_applied_jobs())
+
+    def _refresh_worker(self, api) -> None:
+        try:
+            rows = api.list_applications(limit=1000)
+        except Exception as exc:
+            logger.info("Applied Jobs: could not reach server, using local cache (%s)", exc)
+            rows = self.db.get_applied_jobs()
+        self.after(0, lambda: self._apply_rows(rows))
+
+    def _apply_rows(self, rows: list[dict]) -> None:
+        self._rows = rows
         self.table.set_rows(rows)
 
     def _open_link(self) -> None:
@@ -61,7 +86,7 @@ class AppliedJobsTab(ctk.CTkFrame):
             webbrowser.open(job_link)
 
     def _export(self) -> None:
-        rows = self.db.get_applied_jobs()
+        rows = self._rows
         if not rows:
             messagebox.showinfo("Nothing to Export", "No applied jobs recorded yet.")
             return

@@ -261,6 +261,13 @@ class ApiClient:
     def report_application(self, payload: dict) -> dict:
         return self._request("POST", "/applications", payload)
 
+    def list_applications(self, limit: int = 200, since: str | None = None) -> list[dict]:
+        result = self._request("GET", "/applications", params={"limit": limit, "since": since})
+        return result.get("applications", [])
+
+    def applications_summary(self) -> dict:
+        return self._request("GET", "/applications/summary")
+
     # ------------------------------------------------------------------ #
     # AI + answers
     # ------------------------------------------------------------------ #

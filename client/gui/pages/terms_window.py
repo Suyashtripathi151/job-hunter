@@ -22,6 +22,8 @@ _PLACEHOLDER_SECTIONS = [
     ("6. Changes to These Terms",
      "JesterClub may update these Terms from time to time; continued use of the Software "
      "after changes constitutes acceptance of the revised Terms."),
+    ("7. Contact",
+     "Questions about these Terms: suyasht786@gmail.com."),
 ]
 
 
@@ -29,10 +31,7 @@ class TermsWindow(StaticPageWindow):
     def __init__(self, master):
         super().__init__(master, "Terms & Conditions", geometry="560x520")
 
-        self.add_placeholder_notice(
-            "Placeholder legal text — replace with real Terms & Conditions before release.",
-        )
-        self.add_paragraph("Last updated: 2026-07-18", muted=True)
+        self.add_paragraph("Last updated: 2026-07-20", muted=True)
 
         for heading, body in _PLACEHOLDER_SECTIONS:
             self.add_heading(heading)

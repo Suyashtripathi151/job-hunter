@@ -19,6 +19,8 @@ _PLACEHOLDER_SECTIONS = [
     ("5. Your Choices",
      "You can export or delete your local data at any time from Settings, and request "
      "account deletion by contacting us."),
+    ("6. Contact",
+     "Questions about this Privacy Policy or your data: suyasht786@gmail.com."),
 ]
 
 
@@ -26,10 +28,7 @@ class PrivacyWindow(StaticPageWindow):
     def __init__(self, master):
         super().__init__(master, "Privacy Policy", geometry="560x480")
 
-        self.add_placeholder_notice(
-            "Placeholder privacy content — replace with a real Privacy Policy before release.",
-        )
-        self.add_paragraph("Last updated: 2026-07-18", muted=True)
+        self.add_paragraph("Last updated: 2026-07-20", muted=True)
 
         for heading, body in _PLACEHOLDER_SECTIONS:
             self.add_heading(heading)

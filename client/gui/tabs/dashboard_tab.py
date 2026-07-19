@@ -1,14 +1,24 @@
 """Dashboard tab: at-a-glance stats, run controls, a live activity feed,
-and a compact reports panel (top companies / common failure reasons)."""
+and a compact reports panel (top companies / common failure reasons).
+
+Stats and the export are sourced from the server (the centralized,
+multi-device source of truth for applied-job history) whenever the API
+is reachable, falling back to the local applied_jobs cache - which
+exists only so the automation engine can dedupe/apply offline - when
+it isn't."""
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timedelta
 from tkinter import messagebox
 
 import customtkinter as ctk
 
 from utils.csv_export import export_rows_to_csv
+from utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 STAT_REFRESH_MS = 30_000
 
@@ -30,6 +40,7 @@ class DashboardTab(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.app = app
         self.db = app.db
+        self._last_export_rows: list[dict] = []
 
         self._build()
         self.refresh_stats()
@@ -154,11 +165,47 @@ class DashboardTab(ctk.CTkFrame):
         self.refresh_stats()
 
     def refresh_stats(self) -> None:
+        api = getattr(self.app, "api", None)
+        if api is not None and api.enabled:
+            threading.Thread(target=self._refresh_stats_worker, args=(api,), daemon=True).start()
+        else:
+            self._apply_local_stats()
+
+    def _refresh_stats_worker(self, api) -> None:
+        try:
+            summary = api.applications_summary()
+            jobs = api.list_applications(limit=1000)
+        except Exception as exc:
+            logger.info("Dashboard: could not reach server, using local cache (%s)", exc)
+            self.after(0, self._apply_local_stats)
+            return
+        self.after(0, lambda: self._apply_server_stats(summary, jobs))
+
+    def _apply_server_stats(self, summary: dict, jobs: list[dict]) -> None:
+        self._last_export_rows = jobs
+        total = summary.get("total_attempts", 0)
+        successful = summary.get("total_applied", 0)
+        success_rate = f"{(successful / total * 100):.0f}%" if total else "--"
+
+        self.card_today.set_value(summary.get("applied_today", 0))
+        self.card_week.set_value(summary.get("applied_week", 0))
+        self.card_success.set_value(success_rate)
+        self.card_total.set_value(successful)
+
+        self._fill_textbox(self.top_companies_box, [
+            f"{row['company'] or 'Unknown'} - {row['applications']}" for row in summary.get("top_companies", [])
+        ] or ["No data yet"])
+        self._fill_textbox(self.failure_reasons_box, [
+            f"{row['reason']} - {row['count']}" for row in summary.get("common_failure_reasons", [])
+        ] or ["No failures recorded"])
+
+    def _apply_local_stats(self) -> None:
         applied_today = self.db.count_applied_today()
         week_start = (datetime.now() - timedelta(days=7)).isoformat()
         applied_week = self.db.count_applied_since(week_start)
 
         all_jobs = self.db.get_applied_jobs()
+        self._last_export_rows = all_jobs
         total = len(all_jobs)
         successful = sum(1 for j in all_jobs if j["status"] == "applied")
         success_rate = f"{(successful / total * 100):.0f}%" if total else "--"
@@ -183,7 +230,9 @@ class DashboardTab(ctk.CTkFrame):
         box.configure(state="disabled")
 
     def _export_report(self) -> None:
-        rows = self.db.get_applied_jobs()
+        rows = getattr(self, "_last_export_rows", None)
+        if rows is None:
+            rows = self.db.get_applied_jobs()
         if not rows:
             messagebox.showinfo("Nothing to Export", "No applied jobs recorded yet.")
             return

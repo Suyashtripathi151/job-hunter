@@ -65,6 +65,14 @@ class LoginWindow(ctk.CTk):
         self.password_entry.pack(pady=(2, 6))
         self.password_entry.bind("<Return>", lambda _e: self._on_login())
 
+        # Controls whether the session (not the password - that's never
+        # stored) survives to the next launch. Checked by default to
+        # match the app's long-standing stay-logged-in behavior.
+        self.remember_me_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(frame, text="Remember me", variable=self.remember_me_var).pack(
+            anchor="w", padx=4, pady=(0, 4),
+        )
+
         self.status_label = ctk.CTkLabel(frame, text=message, text_color="#e0a000", wraplength=340, justify="left")
         self.status_label.pack(pady=(8, 0))
 
@@ -110,6 +118,7 @@ class LoginWindow(ctk.CTk):
         self.resend_button.pack_forget()
         self.login_button.configure(state="disabled", text="Signing in...")
         self._set_status("")
+        self.api.session.set_remember_me(self.remember_me_var.get())
         threading.Thread(target=self._login_worker, args=(email, password), daemon=True).start()
 
     def _login_worker(self, email: str, password: str) -> None:
