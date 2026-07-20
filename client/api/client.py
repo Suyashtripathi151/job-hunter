@@ -291,6 +291,15 @@ class ApiClient:
     def get_client_config(self) -> dict:
         return self._request("GET", "/client-config")
 
+    def list_plans(self) -> list[dict]:
+        return self._request("GET", "/plans").get("plans", [])
+
+    def request_plan_upgrade(self, plan_id: int, note: str = "") -> dict:
+        return self._request("POST", "/plans/upgrade-request", {"plan_id": plan_id, "note": note})
+
+    def get_my_upgrade_request(self) -> dict | None:
+        return self._request("GET", "/plans/upgrade-request").get("request")
+
     def client_flag(self, name: str, default):
         """Cached admin-tunable behavior knob (fetched with the license)."""
         flags = self.session._data.get("client_flags", {})

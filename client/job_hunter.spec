@@ -59,6 +59,15 @@ _CONDA_RUNTIME_DLLS = [
     "sqlite3.dll", "tcl86t.dll", "tk86t.dll",
     "ffi.dll", "ffi-7.dll", "ffi-8.dll",
     "libbz2.dll", "liblzma.dll",
+    # OpenSSL, used by the ssl/hashlib stdlib modules (and thus every
+    # HTTPS call the app makes). Missing these produces a runtime
+    # "[DSO: LOAD_FAILED] could not load the shared library (_ssl.c:...)"
+    # error instead of a build-time failure, since PyInstaller's import
+    # scan finds _ssl.pyd but not the native DLLs it dlopen()s. Covers
+    # both the OpenSSL 3.x and 1.1 naming conventions since that varies
+    # by conda-forge package version.
+    "libssl-3-x64.dll", "libcrypto-3-x64.dll",
+    "libssl-1_1-x64.dll", "libcrypto-1_1-x64.dll",
 ]
 binaries = []
 if sys.platform == "win32":
@@ -134,7 +143,12 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=True,
-    upx_exclude=[],
+    # UPX-compressing OpenSSL's DLLs is a known cause of runtime
+    # "[DSO: LOAD_FAILED] ... (_ssl.c:...)" failures - the compressed
+    # binary loads fine on the build machine but fails to dlopen on
+    # install (see _CONDA_RUNTIME_DLLS above for why these are bundled
+    # in the first place). Left uncompressed rather than risk that.
+    upx_exclude=[dll for dll in _CONDA_RUNTIME_DLLS if "ssl" in dll or "crypto" in dll],
     name="JobHunter",
 )
 

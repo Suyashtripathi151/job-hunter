@@ -40,7 +40,7 @@
   },
   "server": {
     "enabled": true,
-    "base_url": "",
+    "base_url": "https://155-248-241-71.sslip.io",
     "allow_insecure": false,
     "offline_grace_hours": 72,
     "max_unreported_applications": 3,

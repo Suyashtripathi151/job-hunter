@@ -27,7 +27,6 @@ class SignupWindow(ctk.CTkToplevel):
 
         self.title("Job-Hunter — Create Account")
         self.geometry("400x460")
-        self.resizable(False, False)
         self.transient(parent)
         set_window_icon(self)
 
@@ -62,6 +61,15 @@ class SignupWindow(ctk.CTkToplevel):
 
         self.submit_button = ctk.CTkButton(frame, text="Create Account", width=280, command=self._on_submit)
         self.submit_button.pack(pady=14)
+
+        # Re-measure after layout (DPI/font scaling can make content taller
+        # than the initial guess) so the submit button never ends up
+        # clipped below the window edge, then lock the corrected size.
+        self.update_idletasks()
+        width = max(400, frame.winfo_reqwidth() + 40)
+        height = max(460, frame.winfo_reqheight() + 40)
+        self.geometry(f"{width}x{height}")
+        self.resizable(False, False)
 
         self.name_entry.focus()
         self.protocol("WM_DELETE_WINDOW", self.destroy)

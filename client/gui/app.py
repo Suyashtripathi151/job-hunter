@@ -26,6 +26,7 @@ from gui.tabs.automation_tab import AutomationTab
 from gui.tabs.dashboard_tab import DashboardTab
 from gui.tabs.filters_tab import FiltersTab
 from gui.tabs.logs_tab import LogsTab
+from gui.tabs.plan_tab import PlanTab
 from gui.tabs.profile_tab import ProfileTab
 from gui.tabs.resume_tab import ResumeTab
 from gui.tabs.settings_tab import SettingsTab
@@ -36,7 +37,7 @@ logger = get_logger(__name__)
 
 EVENT_POLL_MS = 400
 TAB_NAMES = [
-    "Dashboard", "My Profile", "Job Filters", "Resume", "Automation", "Applied Jobs", "Logs", "Settings",
+    "Dashboard", "My Profile", "Job Filters", "Resume", "Automation", "Applied Jobs", "Plan", "Logs", "Settings",
 ]
 
 
@@ -79,7 +80,7 @@ class JobHunterApp(ctk.CTk):
             "terms": self.open_terms,
             "privacy": self.open_privacy,
             "buy_me_a_coffee": self.open_buy_me_a_coffee,
-        })
+        }, user=self.api.session.user if self.api else None)
         header.pack(fill="x", side="top")
 
         self.tabview = ctk.CTkTabview(self, corner_radius=12)
@@ -105,6 +106,9 @@ class JobHunterApp(ctk.CTk):
 
         self.applied_jobs_tab = AppliedJobsTab(self.tabview.tab("Applied Jobs"), self)
         self.applied_jobs_tab.pack(fill="both", expand=True)
+
+        self.plan_tab = PlanTab(self.tabview.tab("Plan"), self)
+        self.plan_tab.pack(fill="both", expand=True)
 
         self.logs_tab = LogsTab(self.tabview.tab("Logs"), self)
         self.logs_tab.pack(fill="both", expand=True)

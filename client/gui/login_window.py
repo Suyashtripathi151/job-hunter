@@ -35,7 +35,6 @@ class LoginWindow(ctk.CTk):
         ctk.set_appearance_mode(config.get("app.theme", "dark"))
         self.title("Job-Hunter — Sign In")
         self.geometry("440x540")
-        self.resizable(False, False)
         set_window_icon(self)
 
         frame = ctk.CTkFrame(self, corner_radius=12)
@@ -92,6 +91,17 @@ class LoginWindow(ctk.CTk):
             create_account_row, text="Create account", width=0, fg_color="transparent",
             hover=False, text_color=("#3a7ebf", "#5fa8ff"), command=self._on_create_account,
         ).pack(side="left", padx=(4, 0))
+
+        # The initial geometry() above is just a starting guess; actual
+        # content height varies with OS font/DPI scaling, so it's common
+        # for the last row or two (e.g. "Create account") to get clipped
+        # below the window edge. Re-measure after layout and grow the
+        # window to fit before locking it non-resizable.
+        self.update_idletasks()
+        width = max(440, frame.winfo_reqwidth() + 48)
+        height = max(540, frame.winfo_reqheight() + 48)
+        self.geometry(f"{width}x{height}")
+        self.resizable(False, False)
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 

@@ -11,12 +11,13 @@ import customtkinter as ctk
 
 from gui.assets import get_logo_image
 from gui.theme import BRAND_TEXT_MUTED
+from utils.version import APP_VERSION
 
 MenuCallbacks = dict[str, Callable[[], None]]
 
 
 class HeaderBar(ctk.CTkFrame):
-    def __init__(self, master, callbacks: MenuCallbacks, **kwargs):
+    def __init__(self, master, callbacks: MenuCallbacks, user: dict | None = None, **kwargs):
         super().__init__(master, corner_radius=0, height=56, fg_color=("#e5e5e5", "#161616"), **kwargs)
         self.grid_propagate(False)
         self.callbacks = callbacks
@@ -34,13 +35,21 @@ class HeaderBar(ctk.CTkFrame):
         text_col.pack(side="left")
         ctk.CTkLabel(text_col, text="Job-Hunter", font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w")
         ctk.CTkLabel(
-            text_col, text="by JesterClub", font=ctk.CTkFont(size=11), text_color=BRAND_TEXT_MUTED,
+            text_col, text=f"by JesterClub  ·  v{APP_VERSION}", font=ctk.CTkFont(size=11),
+            text_color=BRAND_TEXT_MUTED,
         ).pack(anchor="w")
+
+        user = user or {}
+        display_name = user.get("full_name") or user.get("email") or ""
+        if display_name:
+            ctk.CTkLabel(
+                self, text=f"Welcome, {display_name}", font=ctk.CTkFont(size=13),
+            ).grid(row=0, column=1, sticky="e", padx=(16, 16), pady=8)
 
         self.more_button = ctk.CTkButton(
             self, text="More ▾", width=90, command=self._show_more_menu,
         )
-        self.more_button.grid(row=0, column=1, sticky="e", padx=16, pady=8)
+        self.more_button.grid(row=0, column=2, sticky="e", padx=(0, 16), pady=8)
 
     def _show_more_menu(self) -> None:
         menu = tk.Menu(self, tearoff=0)
