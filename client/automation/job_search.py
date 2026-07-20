@@ -18,7 +18,6 @@ jobs to slip through.
 from __future__ import annotations
 
 import re
-from typing import AsyncGenerator
 from urllib.parse import urlencode, urljoin
 
 from playwright.async_api import Page
@@ -206,15 +205,6 @@ class JobSearchEngine:
             return True
         except Exception:
             return False
-
-    async def search_all_pages(self, max_pages: int = 10) -> AsyncGenerator[JobListing, None]:
-        page_num = 1
-        while page_num <= max_pages:
-            for listing in await self.scrape_current_page():
-                yield listing
-            if not await self.go_to_next_page():
-                break
-            page_num += 1
 
     async def collect_all_jobs(self, max_pages: int = 10, on_progress=None) -> list[JobListing]:
         """Phase 1 of the two-phase run: walk every results page and

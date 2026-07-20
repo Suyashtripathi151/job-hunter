@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-SCHEDULE_MODES = ["manual", "daily", "hourly", "custom"]
-
 
 @dataclass
 class AutomationSettings:

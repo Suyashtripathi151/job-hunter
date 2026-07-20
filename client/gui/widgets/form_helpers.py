@@ -53,17 +53,6 @@ def labeled_checkbox(parent, label_text: str, row: int, variable: ctk.BooleanVar
     return checkbox
 
 
-def labeled_slider(
-    parent, label_text: str, row: int, from_: float, to: float, variable: ctk.DoubleVar,
-    column: int = 0, steps: int | None = None,
-) -> ctk.CTkSlider:
-    label = ctk.CTkLabel(parent, text=label_text, width=LABEL_WIDTH, anchor="w")
-    label.grid(row=row, column=column, sticky="w", padx=(10, 6), pady=6)
-    slider = ctk.CTkSlider(parent, from_=from_, to=to, variable=variable, number_of_steps=steps, width=ENTRY_WIDTH)
-    slider.grid(row=row, column=column + 1, sticky="w", padx=(0, 10), pady=6)
-    return slider
-
-
 def action_button(parent, text: str, command, row: int, column: int = 0, columnspan: int = 1,
                    fg_color: str | None = None) -> ctk.CTkButton:
     kwargs = {}

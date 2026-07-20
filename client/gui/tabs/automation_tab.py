@@ -17,7 +17,7 @@ from gui.widgets.form_helpers import (
 from gui.widgets.table import DataTable
 from models.automation_settings import AutomationSettings
 from models.filters import JobFilters
-from utils.validators import parse_int, split_csv_field
+from utils.validators import parse_int
 
 SCHEDULE_LABELS = {"manual": "Manual (only when I click Start)", "daily": "Daily", "hourly": "Hourly", "custom": "Custom Interval"}
 SCHEDULE_REVERSE = {v: k for k, v in SCHEDULE_LABELS.items()}

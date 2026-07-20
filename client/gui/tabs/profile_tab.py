@@ -24,12 +24,10 @@ from gui.widgets.form_helpers import (
     section_label,
 )
 from models.profile import (
-    EMPLOYMENT_TEXT_FIELDS,
     EMPLOYMENT_TRISTATE_FIELDS,
     PREFERENCE_FIELDS,
     Profile,
     normalize_tristate,
-    tristate_display,
 )
 from utils.validators import (
     is_valid_email,

@@ -91,9 +91,6 @@ class BackendAnswerService:
             reasoning=result.get("reasoning") or "",
         )
 
-    async def warmup(self) -> None:
-        return None
-
     async def save_manual_answer(self, question_key: str, answer_value: str,
                                  options: list[str] | None = None) -> None:
         """Pushes a manual answer into the server's answer memory;

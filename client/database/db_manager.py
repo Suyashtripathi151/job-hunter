@@ -203,13 +203,6 @@ class DatabaseManager:
         rows = self._query("SELECT * FROM resumes WHERE server_id = ?", (server_id,))
         return self._row_to_dict(rows[0]) if rows else None
 
-    def get_default_resume(self) -> dict | None:
-        rows = self._query("SELECT * FROM resumes WHERE is_default = 1 LIMIT 1")
-        if rows:
-            return dict(rows[0])
-        rows = self._query("SELECT * FROM resumes ORDER BY id LIMIT 1")
-        return self._row_to_dict(rows[0]) if rows else None
-
     def clear_resume_cache(self) -> None:
         """Deletes every cached resume row and unlinks any downloaded
         file - called on logout so the next signed-in account never
@@ -313,16 +306,6 @@ class DatabaseManager:
     # ------------------------------------------------------------------ #
     # Applied jobs
     # ------------------------------------------------------------------ #
-
-    def is_already_applied(self, job_link: str) -> bool:
-        """True only if this job was genuinely completed before -
-        successfully submitted, or detected as already-applied on
-        Naukri. A prior `failed` or `skipped` attempt does NOT count:
-        those never actually submitted (a transient error, a stuck
-        chatbot, a since-fixed bug), so they must remain retryable.
-        Treating every recorded row as 'applied' caused most jobs to be
-        wrongly skipped once the local history filled with failures."""
-        return self.get_prior_status(job_link) in ("applied", "already_applied")
 
     def get_prior_status(self, job_link: str) -> str | None:
         """The recorded outcome of the most recent attempt on this job,
@@ -515,24 +498,11 @@ class DatabaseManager:
         )
         return [dict(r) for r in rows]
 
-    def get_status_breakdown(self) -> list[dict]:
-        rows = self._query(
-            "SELECT status, COUNT(*) as count FROM applied_jobs GROUP BY status"
-        )
-        return [dict(r) for r in rows]
-
     def get_common_failure_reasons(self, limit: int = 10) -> list[dict]:
         rows = self._query(
             """SELECT notes as reason, COUNT(*) as count FROM applied_jobs
                WHERE status = 'failed' AND notes != ''
                GROUP BY notes ORDER BY count DESC LIMIT ?""",
             (limit,),
-        )
-        return [dict(r) for r in rows]
-
-    def get_applications_between(self, start_iso: str, end_iso: str) -> list[dict]:
-        rows = self._query(
-            "SELECT * FROM applied_jobs WHERE applied_time BETWEEN ? AND ? ORDER BY applied_time",
-            (start_iso, end_iso),
         )
         return [dict(r) for r in rows]

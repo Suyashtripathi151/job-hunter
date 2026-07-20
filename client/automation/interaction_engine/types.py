@@ -36,8 +36,6 @@ DATE = "date"
 FILE = "file"
 UNKNOWN = "unknown"
 
-KNOWN_TYPES = frozenset({TEXT, TEXTAREA, RADIO, CHECKBOX, DROPDOWN, COMBOBOX, BUTTONS, TOGGLE, DATE, FILE, UNKNOWN})
-
 
 class InteractionType:
     """Namespaced access to the constants above (`InteractionType.RADIO`

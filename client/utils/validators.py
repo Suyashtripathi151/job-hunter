@@ -9,15 +9,10 @@ from __future__ import annotations
 import re
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-PHONE_RE = re.compile(r"^\+?\d[\d\s-]{7,14}\d$")
 
 
 def is_valid_email(value: str) -> bool:
     return bool(value) and bool(EMAIL_RE.match(value.strip()))
-
-
-def is_valid_phone(value: str) -> bool:
-    return bool(value) and bool(PHONE_RE.match(value.strip()))
 
 
 def is_valid_number(value: str) -> bool:
@@ -28,10 +23,6 @@ def is_valid_number(value: str) -> bool:
         return True
     except ValueError:
         return False
-
-
-def is_non_empty(value: str) -> bool:
-    return bool(value) and bool(value.strip())
 
 
 def parse_int(value, default: int = 0) -> int:

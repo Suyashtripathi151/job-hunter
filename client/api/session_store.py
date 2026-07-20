@@ -89,9 +89,6 @@ class SessionStore:
             self._data.update(fields)
             self._save()
 
-    def set_tokens(self, access_token: str, refresh_token: str) -> None:
-        self.update(access_token=access_token, refresh_token=refresh_token)
-
     def clear(self) -> None:
         """Logout: drop everything except the stable machine id."""
         with self._lock:

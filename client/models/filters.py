@@ -6,8 +6,6 @@ from dataclasses import dataclass, field
 
 from utils.validators import join_csv_field, split_csv_field
 
-POSTED_WITHIN_CHOICES = ["any", "today", "3days", "7days"]
-
 
 @dataclass
 class JobFilters:

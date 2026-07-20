@@ -44,7 +44,6 @@ AI_TIMEOUT_SECONDS = 60
 _LICENSE_ERROR_CODES = {
     "account_disabled", "no_subscription", "license_inactive", "license_expired", "feature_disabled",
 }
-_QUOTA_ERROR_CODES = {"daily_cap_reached", "ai_quota_exceeded", "rate_limited"}
 
 
 class ApiClient:
@@ -291,9 +290,6 @@ class ApiClient:
 
     def get_client_config(self) -> dict:
         return self._request("GET", "/client-config")
-
-    def get_usage(self) -> dict:
-        return self._request("GET", "/usage")
 
     def client_flag(self, name: str, default):
         """Cached admin-tunable behavior knob (fetched with the license)."""

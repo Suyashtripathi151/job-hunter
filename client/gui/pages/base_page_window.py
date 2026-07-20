@@ -49,11 +49,3 @@ class StaticPageWindow(ctk.CTkToplevel):
         )
         label.pack(fill="x", pady=(0, 8))
         return label
-
-    def add_placeholder_notice(self, text: str = "Placeholder content — replace before release.") -> ctk.CTkLabel:
-        label = ctk.CTkLabel(
-            self.body, text=text, anchor="w", justify="left", wraplength=self._wraplength,
-            text_color="#e0a000", font=ctk.CTkFont(size=12, weight="bold"),
-        )
-        label.pack(fill="x", pady=(0, 10))
-        return label

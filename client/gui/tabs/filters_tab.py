@@ -10,7 +10,7 @@ from tkinter import messagebox
 from gui.widgets.form_helpers import (
     action_button, labeled_checkbox, labeled_combo, labeled_entry, section_label,
 )
-from models.filters import POSTED_WITHIN_CHOICES, JobFilters
+from models.filters import JobFilters
 from utils.validators import join_csv_field, parse_float, split_csv_field
 
 POSTED_WITHIN_LABELS = {

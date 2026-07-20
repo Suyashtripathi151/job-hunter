@@ -68,23 +68,6 @@ async def human_mouse_move(page: Page, moves: int = None) -> None:
         await asyncio.sleep(random.uniform(0.1, 0.35))
 
 
-async def human_type(page: Page, selector: str, text: str, clear_first: bool = True) -> None:
-    """Types text character-by-character with small randomized delays
-    instead of filling the field instantly.
-
-    Uses a forced click: Naukri's homepage search bar overlays a search
-    icon/button across the keyword and location inputs, which fails
-    Playwright's normal "receives pointer events" actionability check
-    even though the input underneath is perfectly clickable/typeable.
-    """
-    locator = page.locator(selector).first
-    await locator.click(force=True)
-    if clear_first:
-        await locator.fill("")
-    for char in text:
-        await locator.type(char, delay=random.uniform(30, 110))
-
-
 async def apply_human_pacing(page: Page, scroll_like_human: bool, random_mouse_movement: bool) -> None:
     """Convenience wrapper combining scroll + mouse movement, gated by the
     user's Automation tab toggles. Never raises: this is cosmetic pacing

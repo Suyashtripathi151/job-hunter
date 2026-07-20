@@ -45,12 +45,6 @@ LOGGED_OUT_MARKERS = [
     "a#login_Layer",
 ]
 
-# Present on the login page / login modal.
-LOGIN_FORM_MARKERS = [
-    "#login_Layer",
-    "input#usernameField",
-    "input[placeholder='Enter your active Email ID / Username']",
-]
 
 # CAPTCHA / OTP challenge widgets - if any of these are visible we must
 # pause and let the human solve it. We never attempt to solve or bypass
@@ -82,7 +76,6 @@ JOB_EXPERIENCE = ["span.expwdth", "li.experience"]
 JOB_SALARY = ["span.sal", "li.salary"]
 JOB_SKILLS_TAGS = ["ul.tags-gt li", "div.tags-gt li"]
 JOB_POSTED_TEXT = ["span.job-post-day", "div.type.br2.fleft.grey-text"]
-JOB_ALREADY_APPLIED_TAG = ["div.already-applied", "span.already-applied"]
 
 # Verified live: Previous and Next share the exact same class
 # (styles_btn-secondary__2AsIP), with Previous appearing first in DOM
@@ -185,8 +178,6 @@ COMPANY_SITE_APPLY_WARNING = [
 CHATBOT_CONTAINER = ["div.chatbot_DrawerContentWrapper", "div.chatbot_Drawer"]
 CHATBOT_QUESTION_TEXT = ["div.botMsg span"]
 CHATBOT_SEND_BUTTON = ["div.sendMsg"]
-CHATBOT_CLOSE_BUTTON = ["div.crossIcon.chatBot-ic-cross", "div.chatBot-ic-cross"]
-CHATBOT_SKIP_QUESTION_TEXT = "Skip this question"
 
 CHATBOT_SUBMIT_APPLICATION = ["text=Submit Application", "button:has-text('Submit')"]
 RESUME_UPLOAD_INPUT = ["input#attachCV", "input[type='file'][name='file']", "input.chatbot_Uploader"]
@@ -198,9 +189,3 @@ RESUME_UPLOAD_SUCCESS = ["text=Resume uploaded successfully", "div.upload-succes
 # ALREADY_APPLIED_BANNER above.
 APPLY_SUCCESS_MARKERS = ALREADY_APPLIED_BANNER
 MANDATORY_FIELD_ERROR = ["div.error-txt", "span.error-message"]
-
-# ---------------------------------------------------------------------- #
-# Applied jobs / profile page (used for reconciliation, optional)
-# ---------------------------------------------------------------------- #
-
-PROFILE_APPLIED_JOBS_LINK = ["a[title='Applications']", "a:has-text('My Applications')"]
