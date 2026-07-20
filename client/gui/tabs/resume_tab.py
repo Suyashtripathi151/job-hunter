@@ -8,14 +8,13 @@ the resume marked Default.
 
 from __future__ import annotations
 
-import shutil
-import uuid
+import threading
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from config.config_manager import config
+from api.errors import ApiError, ApiUnreachable
 from gui.widgets.table import DataTable
 from utils.validators import join_csv_field, split_csv_field
 
@@ -90,7 +89,6 @@ class ResumeTab(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.app = app
         self.db = app.db
-        self.resumes_dir: Path = config.resolve_path("app.resumes_dir")
 
         self._build()
         self.refresh()
@@ -109,7 +107,8 @@ class ResumeTab(ctk.CTkFrame):
 
         button_row = ctk.CTkFrame(self, fg_color="transparent")
         button_row.pack(fill="x", padx=16)
-        ctk.CTkButton(button_row, text="Add Resume", command=self._add).pack(side="left", padx=(0, 8))
+        self.add_button = ctk.CTkButton(button_row, text="Add Resume", command=self._add)
+        self.add_button.pack(side="left", padx=(0, 8))
         ctk.CTkButton(button_row, text="Edit Selected", command=self._edit).pack(side="left", padx=8)
         ctk.CTkButton(button_row, text="Delete Selected", fg_color="#8a2b2b", command=self._delete).pack(
             side="left", padx=8
@@ -118,7 +117,7 @@ class ResumeTab(ctk.CTkFrame):
         self.table = DataTable(
             self,
             columns=[
-                ("label", "Label", 160), ("file_path", "File", 260),
+                ("label", "Label", 160), ("original_filename", "File", 260),
                 ("keywords", "Keywords", 260), ("is_default", "Default", 80),
             ],
         )
@@ -131,7 +130,7 @@ class ResumeTab(ctk.CTkFrame):
         self._rows_cache = resumes
         display_rows = [
             {
-                "label": r["label"], "file_path": r["file_path"], "keywords": r["keywords"],
+                "label": r["label"], "original_filename": r["original_filename"], "keywords": r["keywords"],
                 "is_default": "Yes" if r["is_default"] else "",
             }
             for r in resumes
@@ -143,7 +142,7 @@ class ResumeTab(ctk.CTkFrame):
         if not selected:
             return None
         for r in self._rows_cache:
-            if r["label"] == selected["label"] and r["file_path"] == selected["file_path"]:
+            if r["label"] == selected["label"] and r["original_filename"] == selected["original_filename"]:
                 return r
         return None
 
@@ -152,16 +151,31 @@ class ResumeTab(ctk.CTkFrame):
         self.wait_window(dialog)
         if not dialog.result:
             return
+        self.add_button.configure(state="disabled", text="Uploading...")
+        threading.Thread(target=self._upload_worker, args=(dialog.result,), daemon=True).start()
 
-        source = Path(dialog.result["file_path"])
-        dest_name = f"{uuid.uuid4().hex[:8]}_{source.name}"
-        dest_path = self.resumes_dir / dest_name
-        self.resumes_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, dest_path)
+    def _upload_worker(self, result: dict) -> None:
+        api = getattr(self.app, "api", None)
+        try:
+            meta = api.upload_resume(result["file_path"], result["label"], result["keywords"], result["is_default"])
+        except ApiUnreachable:
+            self.after(0, self._upload_failed, "Cannot reach the server - the resume was NOT uploaded.")
+        except ApiError as exc:
+            self.after(0, self._upload_failed, f"Could not upload resume: {exc}")
+        except Exception as exc:
+            self.after(0, self._upload_failed, f"Unexpected error uploading resume: {exc}")
+        else:
+            self.after(0, self._upload_succeeded, meta)
 
+    def _upload_failed(self, message: str) -> None:
+        self.add_button.configure(state="normal", text="Add Resume")
+        messagebox.showerror("Upload Failed", message)
+
+    def _upload_succeeded(self, meta: dict) -> None:
+        self.add_button.configure(state="normal", text="Add Resume")
         self.db.add_resume(
-            label=dialog.result["label"], file_path=str(dest_path),
-            keywords=dialog.result["keywords"], is_default=dialog.result["is_default"],
+            label=meta["label"], keywords=join_csv_field(meta["keywords"]), server_id=meta["id"],
+            original_filename=meta["original_filename"], is_default=meta["is_default"],
         )
         self.refresh()
 
@@ -177,6 +191,16 @@ class ResumeTab(ctk.CTkFrame):
         self.wait_window(dialog)
         if not dialog.result:
             return
+        api = getattr(self.app, "api", None)
+        try:
+            api.update_resume_meta(resume["server_id"], {
+                "label": dialog.result["label"],
+                "keywords": split_csv_field(dialog.result["keywords"]),
+                "is_default": dialog.result["is_default"],
+            })
+        except (ApiUnreachable, ApiError) as exc:
+            messagebox.showerror("Update Failed", f"Could not update resume: {exc}")
+            return
         self.db.update_resume(
             resume["id"], dialog.result["label"], dialog.result["keywords"], dialog.result["is_default"]
         )
@@ -189,9 +213,11 @@ class ResumeTab(ctk.CTkFrame):
             return
         if not messagebox.askyesno("Confirm Delete", f"Delete resume '{resume['label']}'?"):
             return
-        self.db.delete_resume(resume["id"])
+        api = getattr(self.app, "api", None)
         try:
-            Path(resume["file_path"]).unlink(missing_ok=True)
-        except Exception:
-            pass
+            api.delete_resume(resume["server_id"])
+        except (ApiUnreachable, ApiError) as exc:
+            messagebox.showerror("Delete Failed", f"Could not delete resume: {exc}")
+            return
+        self.db.delete_resume(resume["id"])
         self.refresh()

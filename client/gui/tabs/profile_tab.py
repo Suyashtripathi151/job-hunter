@@ -8,10 +8,21 @@ to the profile automatically adds it here (one table entry + one column).
 
 from __future__ import annotations
 
+import threading
+
 import customtkinter as ctk
 from tkinter import messagebox
 
-from gui.widgets.form_helpers import action_button, labeled_combo, labeled_entry, labeled_textbox, section_label
+from api import profile_sync
+from api.errors import ApiError, ApiUnreachable
+from gui.widgets.form_helpers import (
+    action_button,
+    labeled_checkbox,
+    labeled_combo,
+    labeled_entry,
+    labeled_textbox,
+    section_label,
+)
 from models.profile import (
     EMPLOYMENT_TEXT_FIELDS,
     EMPLOYMENT_TRISTATE_FIELDS,
@@ -69,6 +80,13 @@ class ProfileTab(ctk.CTkFrame):
         self.phone = labeled_entry(s, "Phone", row); row += 1
         self.current_city = labeled_entry(s, "Current City", row); row += 1
         self.preferred_cities = labeled_entry(s, "Preferred Cities (comma-separated)", row); row += 1
+        self.age = labeled_entry(s, "Age", row); row += 1
+        self.gender = labeled_entry(s, "Gender", row); row += 1
+        self.has_disability_var = ctk.BooleanVar(value=False)
+        labeled_checkbox(s, "I have a disability", row, self.has_disability_var); row += 1
+        self.disability_details = labeled_entry(
+            s, "Disability Details (optional)", row, placeholder="e.g. type of disability, accommodations needed",
+        ); row += 1
 
         section_label(s, "Professional Details", row); row += 1
         self.experience_years = labeled_entry(s, "Total Experience (years)", row); row += 1
@@ -109,7 +127,7 @@ class ProfileTab(ctk.CTkFrame):
         self.resume_headline = labeled_entry(s, "Resume Headline", row); row += 1
         self.cover_letter_template = labeled_textbox(s, "Cover Letter Template", row, height=140); row += 1
 
-        action_button(s, "Save Profile", self.save, row); row += 1
+        self.save_button = action_button(s, "Save Profile", self.save, row); row += 1
 
     def load(self) -> None:
         profile = Profile.from_row(self.db.get_profile())
@@ -118,6 +136,10 @@ class ProfileTab(ctk.CTkFrame):
         self.phone.insert(0, profile.phone)
         self.current_city.insert(0, profile.current_city)
         self.preferred_cities.insert(0, join_csv_field(profile.preferred_cities))
+        self.age.insert(0, str(profile.age) if profile.age is not None else "")
+        self.gender.insert(0, profile.gender)
+        self.has_disability_var.set(profile.has_disability)
+        self.disability_details.insert(0, profile.disability_details)
         self.experience_years.insert(0, str(profile.experience_years) if profile.experience_years else "")
         self.current_ctc.insert(0, profile.current_ctc)
         self.expected_ctc.insert(0, profile.expected_ctc)
@@ -157,6 +179,14 @@ class ProfileTab(ctk.CTkFrame):
         except ValueError:
             messagebox.showerror("Invalid Default Years", "Default Years (unlisted skills) must be a number.")
             return
+        age_text = self.age.get().strip()
+        age = None
+        if age_text:
+            try:
+                age = int(age_text)
+            except ValueError:
+                messagebox.showerror("Invalid Age", "Age must be a whole number.")
+                return
 
         profile = Profile(
             full_name=self.full_name.get().strip(),
@@ -183,8 +213,34 @@ class ProfileTab(ctk.CTkFrame):
             relevant_experience=self.relevant_experience.get().strip(),
             last_working_day=self.last_working_day.get().strip(),
             earliest_joining_date=self.earliest_joining_date.get().strip(),
+            age=age,
+            gender=self.gender.get().strip(),
+            has_disability=self.has_disability_var.get(),
+            disability_details=self.disability_details.get().strip(),
         )
         for attr, var in self._tristate_vars.items():
             setattr(profile, attr, _choice_to_tristate(var.get()))
-        self.db.save_profile(profile.to_row())
+
+        self.save_button.configure(state="disabled", text="Saving...")
+        threading.Thread(target=self._save_worker, args=(profile.to_row(),), daemon=True).start()
+
+    def _save_worker(self, profile_row: dict) -> None:
+        api = getattr(self.app, "api", None)
+        try:
+            profile_sync.push_profile(api, self.db, profile_row)
+        except ApiUnreachable:
+            self.after(0, self._save_failed, "Cannot reach the server - your changes were NOT saved. Try again once you're back online.")
+        except ApiError as exc:
+            self.after(0, self._save_failed, f"Could not save your profile: {exc}")
+        except Exception as exc:
+            self.after(0, self._save_failed, f"Unexpected error saving profile: {exc}")
+        else:
+            self.after(0, self._save_succeeded)
+
+    def _save_failed(self, message: str) -> None:
+        self.save_button.configure(state="normal", text="Save Profile")
+        messagebox.showerror("Save Failed", message)
+
+    def _save_succeeded(self) -> None:
+        self.save_button.configure(state="normal", text="Save Profile")
         messagebox.showinfo("Saved", "Profile saved successfully.")

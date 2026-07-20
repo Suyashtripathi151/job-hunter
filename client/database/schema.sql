@@ -2,6 +2,11 @@
 -- Single-user, single-row tables (profile, filters, automation_settings)
 -- use a fixed id = 1 and are upserted rather than duplicated.
 
+-- Local READ CACHE of the server's per-user profile (see
+-- app/db/models/profile.py::UserProfile on the server). The server is
+-- the source of truth - api/profile_sync.py pulls it at login and
+-- pushes writes there before refreshing this cache. Kept for
+-- synchronous local reads during automation runs.
 CREATE TABLE IF NOT EXISTS profile (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     full_name TEXT DEFAULT '',
@@ -45,13 +50,26 @@ CREATE TABLE IF NOT EXISTS profile (
     pref_weekends TEXT DEFAULT '',
     pref_overtime TEXT DEFAULT '',
     pref_f2f_interviews TEXT DEFAULT '',
+    -- Personal details
+    age INTEGER DEFAULT NULL,
+    gender TEXT DEFAULT '',
+    has_disability INTEGER DEFAULT 0,
+    disability_details TEXT DEFAULT '',
     updated_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Local READ CACHE of the server's resume metadata (server is the
+-- source of truth for both the row and the file bytes - see
+-- app/api/v1/resumes.py). file_path is empty until the file is
+-- actually downloaded on first automation use (see
+-- automation/resume_cache.py); server_id maps this cache row to the
+-- server's resume id for re-download/edit/delete calls.
 CREATE TABLE IF NOT EXISTS resumes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id INTEGER,
     label TEXT NOT NULL,
-    file_path TEXT NOT NULL,
+    file_path TEXT NOT NULL DEFAULT '',
+    original_filename TEXT DEFAULT '',
     keywords TEXT DEFAULT '',                -- comma-separated match keywords
     is_default INTEGER DEFAULT 0,
     uploaded_at TEXT DEFAULT (datetime('now'))

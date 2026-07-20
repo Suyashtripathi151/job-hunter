@@ -77,6 +77,14 @@ class DatabaseManager:
         # the server's per-user answer memory.
         self._add_column_if_missing("question_answers", "source", "TEXT DEFAULT ''")
         self._add_column_if_missing("question_answers", "synced", "INTEGER DEFAULT 0")
+        # SaaS refactor: profile/resumes became local read caches of the
+        # server's UserProfile/UserResume tables.
+        for col in ("age INTEGER DEFAULT NULL", "gender TEXT DEFAULT ''",
+                    "has_disability INTEGER DEFAULT 0", "disability_details TEXT DEFAULT ''"):
+            name, col_def = col.split(" ", 1)
+            self._add_column_if_missing("profile", name, col_def)
+        self._add_column_if_missing("resumes", "server_id", "INTEGER")
+        self._add_column_if_missing("resumes", "original_filename", "TEXT DEFAULT ''")
         # AI calls moved server-side; a provider API key must never
         # linger on disk from a pre-SaaS install.
         with self._lock:
@@ -147,16 +155,27 @@ class DatabaseManager:
             tuple(values),
         )
 
+    def clear_profile_cache(self) -> None:
+        """Wipes the cached profile back to defaults - called on logout
+        so the next signed-in account never sees a stale profile."""
+        self._execute("DELETE FROM profile WHERE id = 1")
+        self._execute("INSERT OR IGNORE INTO profile (id) VALUES (1)")
+
     # ------------------------------------------------------------------ #
-    # Resumes
+    # Resumes (local cache of the server's resume metadata + files
+    # downloaded on first automation use - see automation/resume_cache.py)
     # ------------------------------------------------------------------ #
 
-    def add_resume(self, label: str, file_path: str, keywords: str, is_default: bool = False) -> int:
+    def add_resume(
+        self, label: str, keywords: str, server_id: int | None = None,
+        original_filename: str = "", is_default: bool = False, file_path: str = "",
+    ) -> int:
         if is_default:
             self._execute("UPDATE resumes SET is_default = 0")
         cur = self._execute(
-            "INSERT INTO resumes (label, file_path, keywords, is_default) VALUES (?, ?, ?, ?)",
-            (label, file_path, keywords, int(is_default)),
+            """INSERT INTO resumes (label, file_path, keywords, server_id, original_filename, is_default)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (label, file_path, keywords, server_id, original_filename, int(is_default)),
         )
         return cur.lastrowid
 
@@ -168,11 +187,21 @@ class DatabaseManager:
             (label, keywords, int(is_default), resume_id),
         )
 
+    def set_resume_cache_path(self, resume_id: int, file_path: str) -> None:
+        self._execute("UPDATE resumes SET file_path = ? WHERE id = ?", (file_path, resume_id))
+
     def delete_resume(self, resume_id: int) -> None:
+        rows = self._query("SELECT file_path FROM resumes WHERE id = ?", (resume_id,))
+        if rows and rows[0]["file_path"]:
+            Path(rows[0]["file_path"]).unlink(missing_ok=True)
         self._execute("DELETE FROM resumes WHERE id = ?", (resume_id,))
 
     def get_resumes(self) -> list[dict]:
         return [dict(r) for r in self._query("SELECT * FROM resumes ORDER BY id")]
+
+    def get_resume_by_server_id(self, server_id: int) -> dict | None:
+        rows = self._query("SELECT * FROM resumes WHERE server_id = ?", (server_id,))
+        return self._row_to_dict(rows[0]) if rows else None
 
     def get_default_resume(self) -> dict | None:
         rows = self._query("SELECT * FROM resumes WHERE is_default = 1 LIMIT 1")
@@ -180,6 +209,15 @@ class DatabaseManager:
             return dict(rows[0])
         rows = self._query("SELECT * FROM resumes ORDER BY id LIMIT 1")
         return self._row_to_dict(rows[0]) if rows else None
+
+    def clear_resume_cache(self) -> None:
+        """Deletes every cached resume row and unlinks any downloaded
+        file - called on logout so the next signed-in account never
+        sees another account's resumes."""
+        for row in self.get_resumes():
+            if row.get("file_path"):
+                Path(row["file_path"]).unlink(missing_ok=True)
+        self._execute("DELETE FROM resumes")
 
     # ------------------------------------------------------------------ #
     # Filters
@@ -363,6 +401,9 @@ class DatabaseManager:
     def get_all_answers(self) -> list[dict]:
         return [dict(r) for r in self._query("SELECT * FROM question_answers ORDER BY question_key")]
 
+    def clear_question_answers_cache(self) -> None:
+        self._execute("DELETE FROM question_answers")
+
     # ------------------------------------------------------------------ #
     # Server sync bookkeeping (see api/sync.py) + offline outbox
     # (see api/outbox.py)
@@ -377,6 +418,16 @@ class DatabaseManager:
             """INSERT INTO sync_state (key, value) VALUES (?, ?)
                ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
             (key, value),
+        )
+
+    def reset_sync_watermarks(self) -> None:
+        """Clears sync progress markers on logout so the next signed-in
+        account does a full fresh pull. Deliberately leaves
+        'answers_imported' untouched - that's a one-time, device-level
+        legacy-migration flag unrelated to which account is signed in."""
+        self._execute(
+            "DELETE FROM sync_state WHERE key IN "
+            "('answers_last_synced_at', 'profile_last_synced_at', 'resumes_last_synced_at')"
         )
 
     def outbox_add(self, method: str, path: str, payload_json: str) -> None:

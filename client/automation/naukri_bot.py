@@ -26,6 +26,7 @@ from automation.browser_manager import BrowserManager
 from automation.human_behavior import human_delay
 from automation.job_search import JobSearchEngine, matches_filters
 from automation.question_handler import ManualAnswerTimeout, ManualQuestion, QuestionHandler
+from automation import resume_cache
 from automation.resume_selector import ResumeSelector
 from config.config_manager import config
 from database.db_manager import DatabaseManager
@@ -67,8 +68,8 @@ class NaukriBot:
         self._pending_manual_answers: dict[str, asyncio.Future] = {}
         self._manual_answer_counter = 0
         self.automation_settings: AutomationSettings = AutomationSettings()
-        # Backend session (licensing / quota / AI proxy). None or
-        # disabled = legacy local-only mode.
+        # Backend session (licensing / quota / AI proxy / resume
+        # storage). Always set in production; may be None in tests.
         self.api = api
         self._server_enabled = bool(api is not None and api.enabled)
         self._outbox = Outbox(api) if self._server_enabled else None
@@ -203,6 +204,11 @@ class NaukriBot:
                 self.emit({"type": "batch_progress", "current": index, "total": batch_total})
                 self._emit_activity(f"Applying {index} of {batch_total}: {job.title} at {job.company}")
                 resume = resume_selector.select_for(job)
+                if resume is not None and self.api is not None:
+                    try:
+                        resume = resume_cache.ensure_cached(self.api, self.db, resume)
+                    except Exception as exc:
+                        logger.warning("Could not download resume '%s' from server: %s", resume.label, exc)
                 result = await application_flow.apply_to_job(job, resume)
 
                 if result.status == ApplicationStatus.APPLIED:

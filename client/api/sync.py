@@ -54,9 +54,13 @@ def pull_answers(api: ApiClient, db: DatabaseManager) -> int:
 def initial_sync(api: ApiClient, db: DatabaseManager) -> None:
     """Best-effort post-login sync; failures are non-fatal (the run-start
     sync will retry)."""
+    from api import profile_sync
+
     try:
         import_legacy_answers(api, db)
         pull_answers(api, db)
         api.refresh_client_flags()
     except Exception as exc:
         logger.warning("Post-login sync failed (will retry at run start): %s", exc)
+
+    profile_sync.initial_sync(api, db)

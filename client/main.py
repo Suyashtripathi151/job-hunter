@@ -94,29 +94,34 @@ def main() -> int:
         return 1
 
     api = ApiClient()
-    # Gate on the config TOGGLE, not api.enabled (which also requires a
-    # base_url) - a fresh install has no server address configured yet
-    # (the user enters it in the login window's Server field), and that
-    # must still route through the login flow rather than silently
-    # falling into legacy local-only mode.
-    if config.get("server.enabled", False):
-        if not _ensure_authenticated(api):
-            logger.info("Login window closed without signing in; exiting")
-            return 1
-        # Post-login sync (legacy answer import + answer cache pull) is
-        # best-effort and must not delay the window opening.
-        from api.sync import initial_sync
-        threading.Thread(target=initial_sync, args=(api, db), daemon=True).start()
-    else:
-        logger.warning("server.enabled is false - running in legacy local-only mode "
-                       "(no licensing, no AI). Not supported for production builds.")
+    # A server connection + a signed-in account are mandatory - profile
+    # and resume data live only on the server now, so there is no
+    # local-only mode to fall back into. A fresh install has no server
+    # address configured yet either; that still routes through the
+    # login window (its Server field is where the address gets entered).
+    if not _ensure_authenticated(api):
+        logger.info("Login window closed without signing in; exiting")
+        return 1
+    from api.sync import initial_sync
+    threading.Thread(target=initial_sync, args=(api, db), daemon=True).start()
 
     if not _ensure_browser_ready():
         logger.info("Browser setup window closed before completion; exiting")
         return 1
 
-    app = JobHunterApp(api=api)
-    app.mainloop()
+    # JobHunterApp is recreated on every logout->login cycle (same
+    # pattern this codebase already uses for Splash->Login->App: each
+    # is a full ctk.CTk() root created, run, and destroyed in turn) so
+    # logging out returns to the sign-in screen instead of exiting.
+    while True:
+        app = JobHunterApp(api=api)
+        app.mainloop()
+        if app.exit_reason != "logout":
+            break
+        if not _ensure_authenticated(api):
+            break
+        threading.Thread(target=initial_sync, args=(api, db), daemon=True).start()
+
     logger.info("Job Hunter closed")
     return 0
 

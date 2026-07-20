@@ -198,7 +198,7 @@ class SettingsTab(ctk.CTkFrame):
     def _refresh_account(self) -> None:
         api = getattr(self.app, "api", None)
         if api is None or not api.enabled:
-            self.account_label.configure(text="Server mode is disabled (legacy local mode).")
+            self.account_label.configure(text="No server configured.")
             return
         user = api.session.user
         if not user:
@@ -238,10 +238,9 @@ class SettingsTab(ctk.CTkFrame):
             messagebox.showwarning("Automation Running", "Stop automation before logging out.")
             return
         if not messagebox.askyesno("Log Out", "Log out of your Job Hunter account? "
-                                              "The app will close; you'll sign in on the next launch."):
+                                              "You'll be returned to the sign-in screen."):
             return
-        threading.Thread(target=api.logout, daemon=True).start()
-        self.app.after(500, self.app._on_close)
+        self.app.request_logout()
 
     def _reset_session(self) -> None:
         if self.app.controller.is_running:

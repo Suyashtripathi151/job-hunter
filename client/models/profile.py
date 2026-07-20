@@ -130,6 +130,12 @@ class Profile:
     pref_overtime: str = TRISTATE_UNSET
     pref_f2f_interviews: str = TRISTATE_UNSET
 
+    # --- Personal details ---
+    age: int | None = None
+    gender: str = ""
+    has_disability: bool = False
+    disability_details: str = ""
+
     @property
     def willing_to_relocate(self) -> bool:
         """Back-compat accessor for the relocation preference (used by
@@ -165,6 +171,10 @@ class Profile:
             relevant_experience=row.get("relevant_experience") or "",
             last_working_day=row.get("last_working_day") or "",
             earliest_joining_date=row.get("earliest_joining_date") or "",
+            age=row.get("age") if row.get("age") not in (None, "") else None,
+            gender=row.get("gender") or "",
+            has_disability=bool(row.get("has_disability")),
+            disability_details=row.get("disability_details") or "",
         )
         for attr in ALL_TRISTATE_FIELDS:
             setattr(p, attr, normalize_tristate(row.get(attr)))
@@ -204,6 +214,10 @@ class Profile:
             "earliest_joining_date": self.earliest_joining_date,
             # Keep the legacy int column in sync for any old reader.
             "willing_to_relocate": int(self.pref_relocate == TRISTATE_YES),
+            "age": self.age,
+            "gender": self.gender,
+            "has_disability": int(self.has_disability),
+            "disability_details": self.disability_details,
         }
         for attr in ALL_TRISTATE_FIELDS:
             row[attr] = normalize_tristate(getattr(self, attr))

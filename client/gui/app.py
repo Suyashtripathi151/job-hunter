@@ -6,6 +6,8 @@ thread (see automation/controller.py) back into the Tkinter mainloop.
 
 from __future__ import annotations
 
+import threading
+
 import customtkinter as ctk
 
 from automation.controller import AutomationController
@@ -51,9 +53,12 @@ class JobHunterApp(ctk.CTk):
         set_window_icon(self)
 
         self._page_windows: dict[str, ctk.CTkToplevel] = {}
+        # Set on request_logout()/_on_close() to tell main.py's mainloop
+        # whether to restart into a fresh login (logout) or exit (closed).
+        self.exit_reason = "closed"
 
         self.db = DatabaseManager()
-        self.api = api  # backend ApiClient (None/disabled = legacy local mode)
+        self.api = api
         self.controller = AutomationController(api=api)
         self.scheduler = AutomationScheduler(self.controller)
 
@@ -199,8 +204,7 @@ class JobHunterApp(ctk.CTk):
 
     SHUTDOWN_JOIN_TIMEOUT_SECONDS = 15
 
-    def _on_close(self) -> None:
-        logger.info("Shutting down Job Hunter")
+    def _stop_background_work(self) -> None:
         self.scheduler.stop()
         if self.controller.is_running:
             self.controller.stop()
@@ -210,4 +214,31 @@ class JobHunterApp(ctk.CTk):
             # corrupts Playwright's connection state and prints a
             # spurious crash traceback on the way out.
             self.controller.join(timeout=self.SHUTDOWN_JOIN_TIMEOUT_SECONDS)
+
+    def _on_close(self) -> None:
+        logger.info("Shutting down Job Hunter")
+        self._stop_background_work()
+        self.exit_reason = "closed"
+        self.destroy()
+
+    def request_logout(self) -> None:
+        """Ends the current session and tells main.py's mainloop to
+        restart into a fresh login instead of exiting the process (see
+        gui/tabs/settings_tab.py's Log Out button)."""
+        logger.info("Logging out")
+        self._stop_background_work()
+        if self.api is not None:
+            # Capture then clear SYNCHRONOUSLY: main.py's loop resumes
+            # right after this method returns (destroy() ends
+            # mainloop()) and must never see a stale, still-valid
+            # session. The network revoke is best-effort and can safely
+            # run on a background thread using the captured token.
+            refresh_token = self.api.session.refresh_token
+            self.api.session.clear()
+            threading.Thread(target=self.api.revoke_session, args=(refresh_token,), daemon=True).start()
+        self.db.clear_profile_cache()
+        self.db.clear_resume_cache()
+        self.db.clear_question_answers_cache()
+        self.db.reset_sync_watermarks()
+        self.exit_reason = "logout"
         self.destroy()

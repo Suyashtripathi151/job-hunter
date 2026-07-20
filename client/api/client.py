@@ -14,11 +14,14 @@ fails the caller gets ApiAuthError and must send the user to login.
 from __future__ import annotations
 
 import json
+import mimetypes
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from api.errors import (
     ApiAuthError,
@@ -63,7 +66,10 @@ class ApiClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(config.get("server.enabled", False)) and bool(self.base_url)
+        # Server connectivity is mandatory now (profile/resumes live
+        # server-side) - the only thing left to check is whether a
+        # server address has been configured at all.
+        return bool(self.base_url)
 
     def set_base_url(self, url: str, persist: bool = True) -> None:
         """Validates and applies a new backend address - this is what
@@ -121,21 +127,9 @@ class ApiClient:
                 body = response.read().decode("utf-8")
                 return json.loads(body) if body else {}
         except urllib.error.HTTPError as exc:
-            detail = self._read_error_detail(exc)
-            code = detail.get("error", "")
-            if exc.code == 401 and auth:
-                if _allow_refresh and self._try_refresh():
-                    return self._request(method, path, payload, params, auth, timeout, _allow_refresh=False)
-                raise ApiAuthError(code or "not_authenticated")
-            if exc.code == 403 and code == "email_not_verified":
-                raise ApiEmailNotVerifiedError()
-            if exc.code == 403 and code in _LICENSE_ERROR_CODES:
-                raise ApiLicenseError(code, detail)
-            if exc.code == 426:
-                raise ApiLicenseError("client_outdated", detail)
-            if exc.code == 429:
-                raise ApiQuotaError(code or "rate_limited", detail)
-            raise ApiHttpError(exc.code, detail)
+            if exc.code == 401 and auth and _allow_refresh and self._try_refresh():
+                return self._request(method, path, payload, params, auth, timeout, _allow_refresh=False)
+            raise self._map_http_error(exc)
         except urllib.error.URLError as exc:
             raise ApiUnreachable(str(exc.reason))
         except TimeoutError as exc:
@@ -149,6 +143,63 @@ class ApiClient:
             return detail if isinstance(detail, dict) else {"error": str(detail)}
         except Exception:
             return {}
+
+    def _map_http_error(self, exc: urllib.error.HTTPError) -> Exception:
+        """Shared HTTPError -> typed-exception mapping, used by every
+        transport (_request, and the multipart upload/download methods
+        below) so the 401/403/426/429 handling never has to be
+        duplicated."""
+        detail = self._read_error_detail(exc)
+        code = detail.get("error", "")
+        if exc.code == 401:
+            return ApiAuthError(code or "not_authenticated")
+        if exc.code == 403 and code == "email_not_verified":
+            return ApiEmailNotVerifiedError()
+        if exc.code == 403 and code in _LICENSE_ERROR_CODES:
+            return ApiLicenseError(code, detail)
+        if exc.code == 426:
+            return ApiLicenseError("client_outdated", detail)
+        if exc.code == 429:
+            return ApiQuotaError(code or "rate_limited", detail)
+        return ApiHttpError(exc.code, detail)
+
+    def _build_multipart_body(self, boundary: str, file_path: str | Path, fields: dict[str, str]) -> bytes:
+        path = Path(file_path)
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        parts: list[bytes] = []
+        for name, value in fields.items():
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+            )
+        parts.append(
+            (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\n'
+             f'Content-Type: {content_type}\r\n\r\n').encode("utf-8")
+        )
+        parts.append(path.read_bytes())
+        parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+        return b"".join(parts)
+
+    def _multipart_request(
+        self, method: str, path: str, boundary: str, body: bytes,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS, _allow_refresh: bool = True,
+    ) -> dict:
+        url = f"{self.base_url}/api/v1{path}"
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Client-Version": APP_VERSION}
+        if self.session.access_token:
+            headers["Authorization"] = f"Bearer {self.session.access_token}"
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                resp_body = response.read().decode("utf-8")
+                return json.loads(resp_body) if resp_body else {}
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401 and _allow_refresh and self._try_refresh():
+                return self._multipart_request(method, path, boundary, body, timeout, _allow_refresh=False)
+            raise self._map_http_error(exc)
+        except urllib.error.URLError as exc:
+            raise ApiUnreachable(str(exc.reason))
+        except TimeoutError as exc:
+            raise ApiUnreachable(f"timeout: {exc}")
 
     def _try_refresh(self) -> bool:
         """Rotate the refresh token; serialized so parallel 401s don't
@@ -210,14 +261,25 @@ class ApiClient:
     def resend_verification(self, email: str) -> None:
         self._request("POST", "/auth/resend-verification", {"email": email}, auth=False)
 
+    def revoke_session(self, refresh_token: str) -> None:
+        """Best-effort server-side revoke of a specific (already-
+        captured) refresh token - split out from logout() so a caller
+        that needs to clear self.session synchronously first (e.g. the
+        app's logout->login restart loop, which must never let main.py
+        observe a stale session after request_logout() returns) can
+        still fire the network revoke afterwards, on a background
+        thread, without racing its own capture-then-clear."""
+        if not refresh_token:
+            return
+        try:
+            self._request("POST", "/auth/logout", {"refresh_token": refresh_token}, auth=False)
+        except Exception:
+            pass
+
     def logout(self) -> None:
         refresh_token = self.session.refresh_token
-        if refresh_token:
-            try:
-                self._request("POST", "/auth/logout", {"refresh_token": refresh_token}, auth=False)
-            except Exception:
-                pass  # best-effort; local clear is what matters
         self.session.clear()
+        self.revoke_session(refresh_token)
 
     def get_me(self) -> dict:
         return self._request("GET", "/me")
@@ -287,6 +349,67 @@ class ApiClient:
 
     def bulk_answers(self, items: list[dict]) -> dict:
         return self._request("POST", "/answers/bulk", {"answers": items})
+
+    # ------------------------------------------------------------------ #
+    # Profile + resumes (server is the source of truth; see
+    # api/profile_sync.py and automation/resume_cache.py for how the
+    # local cache is kept in sync with these)
+    # ------------------------------------------------------------------ #
+
+    def get_profile(self) -> dict:
+        return self._request("GET", "/profile")
+
+    def update_profile(self, payload: dict) -> dict:
+        return self._request("PUT", "/profile", payload)
+
+    def list_resumes(self) -> list[dict]:
+        return self._request("GET", "/resumes").get("resumes", [])
+
+    def update_resume_meta(self, resume_id: int, payload: dict) -> dict:
+        return self._request("PATCH", f"/resumes/{resume_id}", payload)
+
+    def delete_resume(self, resume_id: int) -> None:
+        self._request("DELETE", f"/resumes/{resume_id}")
+
+    def upload_resume(self, file_path: str | Path, label: str, keywords: str, is_default: bool) -> dict:
+        """multipart/form-data POST, built by hand with stdlib only
+        (mimetypes + uuid + urllib) - this project deliberately avoids
+        requests/httpx (see the module docstring)."""
+        boundary = uuid.uuid4().hex
+        body = self._build_multipart_body(boundary, file_path, {
+            "label": label, "keywords": keywords, "is_default": "true" if is_default else "false",
+        })
+        return self._multipart_request("POST", "/resumes", boundary, body)
+
+    def download_resume(self, server_resume_id: int, dest_path: str | Path) -> None:
+        """Streams the resume bytes to dest_path in chunks so large
+        files never fully buffer in memory."""
+        self._download(f"/resumes/{server_resume_id}/download", dest_path)
+
+    def _download(self, path: str, dest_path: str | Path, _allow_refresh: bool = True) -> None:
+        url = f"{self.base_url}/api/v1{path}"
+        headers = {"X-Client-Version": APP_VERSION}
+        if self.session.access_token:
+            headers["Authorization"] = f"Bearer {self.session.access_token}"
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
+                dest = Path(dest_path)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with open(dest, "wb") as out:
+                    while True:
+                        chunk = response.read(65536)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401 and _allow_refresh and self._try_refresh():
+                return self._download(path, dest_path, _allow_refresh=False)
+            raise self._map_http_error(exc)
+        except urllib.error.URLError as exc:
+            raise ApiUnreachable(str(exc.reason))
+        except TimeoutError as exc:
+            raise ApiUnreachable(f"timeout: {exc}")
 
     # Generic entry point used by the offline outbox replay.
     def send(self, method: str, path: str, payload: dict) -> dict:
