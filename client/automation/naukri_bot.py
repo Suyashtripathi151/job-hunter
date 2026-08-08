@@ -24,6 +24,7 @@ from automation.application_flow import ApplicationFlow
 from automation.backend_ai import BackendAnswerService
 from automation.browser_manager import BrowserManager
 from automation.human_behavior import human_delay
+from automation.interaction_engine.engines import create_detection_engine
 from automation.job_search import JobSearchEngine, matches_filters
 from automation.question_handler import ManualAnswerTimeout, ManualQuestion, QuestionHandler
 from automation import resume_cache
@@ -43,6 +44,7 @@ from utils.notifications import (
     notify_error,
     notify_manual_action_required,
 )
+from utils.ollama_check import check_ollama_reachable_async
 
 logger = get_logger(__name__)
 
@@ -111,10 +113,26 @@ class NaukriBot:
             self._server_remaining = server_session["remaining_applications_today"]
             remaining_today = min(remaining_today, self._server_remaining)
 
+        engine_name = config.get("automation_engine.engine", "playwright")
         browser_manager = BrowserManager(headless=automation_settings.headless)
         applied = skipped = failed = 0
+        detection_engine = None
         try:
-            await browser_manager.start()
+            if engine_name == "stagehand":
+                stagehand_cfg = config.get("automation_engine.stagehand", {}) or {}
+                if stagehand_cfg.get("provider") == "ollama":
+                    # "Before enabling Stagehand, verify that the Ollama
+                    # server is reachable" - fail loudly here rather than
+                    # discovering it mid-run on the first observe() call.
+                    reachable, detail = await check_ollama_reachable_async(
+                        stagehand_cfg.get("ollama_host", "http://localhost:11434")
+                    )
+                    if not reachable:
+                        self.emit({"type": "error", "message": f"Stagehand engine: Ollama unreachable - {detail}"})
+                        self.emit({"type": "finished", "applied": 0, "skipped": 0, "failed": 0})
+                        return
+
+            await browser_manager.start(enable_cdp=(engine_name == "stagehand"))
             page = await browser_manager.new_page()
 
             await self._ensure_logged_in(browser_manager, page)
@@ -154,10 +172,27 @@ class NaukriBot:
             # instead of the actual results listing, ending the run
             # early with jobs left unprocessed.
             apply_page = await browser_manager.new_page()
+
+            detection_engine = create_detection_engine(apply_page, cdp_endpoint=browser_manager.cdp_endpoint)
+            try:
+                await detection_engine.initialize()
+            except Exception as exc:
+                # "Do not silently fail" - a Stagehand init failure (Node
+                # missing, sidecar crash, bad provider config) aborts the
+                # run with a clear message instead of quietly falling
+                # back to Playwright, so the user notices and fixes
+                # Settings > Automation Engine rather than getting
+                # degraded detection without knowing it.
+                logger.exception("Failed to initialize automation engine '%s'", engine_name)
+                self.emit({"type": "error", "message": f"Could not start '{engine_name}' automation engine: {exc}"})
+                self.emit({"type": "finished", "applied": 0, "skipped": 0, "failed": 0})
+                return
+
             application_flow = ApplicationFlow(
                 apply_page, question_handler, automation_settings,
                 on_activity=self._emit_activity,
                 page_factory=browser_manager.new_page,
+                detection_engine=detection_engine,
             )
 
             # ---------- PHASE 1: collect the full job list from search ----------
@@ -274,6 +309,8 @@ class NaukriBot:
             self.emit({"type": "error", "message": str(exc)})
         finally:
             await self._finish_server_run(applied, skipped, failed)
+            if detection_engine is not None:
+                await detection_engine.shutdown()
             await browser_manager.stop()
 
     def _emit_activity(self, message: str) -> None:

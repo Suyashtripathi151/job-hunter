@@ -20,6 +20,7 @@ module by design - see `is_challenge_present`.
 from __future__ import annotations
 
 import asyncio
+import socket
 from pathlib import Path
 
 from playwright.async_api import BrowserContext, Page, async_playwright
@@ -44,15 +45,33 @@ class BrowserManager:
         self._playwright = None
         self.context: BrowserContext | None = None
         self._blank_page_claimed = False
+        self.cdp_endpoint: str | None = None
 
-    async def start(self) -> BrowserContext:
+    @staticmethod
+    def _find_free_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    async def start(self, enable_cdp: bool = False) -> BrowserContext:
+        """`enable_cdp` is only ever True when the Stagehand engine is
+        selected (see naukri_bot.py's composition root) - it opens a
+        remote-debugging port so the Node sidecar can attach to this
+        SAME Chromium instance via CDP (see stagehand_client.py /
+        stagehand_sidecar/), rather than launching a second browser.
+        Default (False) path is unchanged from before this feature."""
         self._playwright = await async_playwright().start()
+        args = ["--disable-blink-features=AutomationControlled"]
+        if enable_cdp:
+            port = self._find_free_port()
+            args.append(f"--remote-debugging-port={port}")
+            self.cdp_endpoint = f"http://127.0.0.1:{port}"
         launch_kwargs = dict(
             user_data_dir=str(self.user_data_dir),
             headless=self.headless,
             slow_mo=self.slow_mo_ms,
             viewport={"width": 1366, "height": 768},
-            args=["--disable-blink-features=AutomationControlled"],
+            args=args,
         )
         try:
             self.context = await self._playwright.chromium.launch_persistent_context(

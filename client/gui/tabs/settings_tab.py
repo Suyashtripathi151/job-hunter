@@ -14,6 +14,7 @@ from config.config_manager import config
 from gui.assets import get_logo_image
 from gui.widgets.form_helpers import action_button, labeled_checkbox, labeled_combo, labeled_entry, section_label
 from models.ai_settings import AISettings, POSITIVITY_LABELS
+from utils.ollama_check import check_ollama_reachable
 from utils.validators import parse_int
 from utils.version import APP_VERSION
 
@@ -21,6 +22,11 @@ THEME_CHOICES = ["dark", "light", "system"]
 COLOR_THEME_CHOICES = ["blue", "green", "dark-blue"]
 BROWSER_CHANNEL_CHOICES = ["chrome", "msedge", "chromium"]
 POSITIVITY_REVERSE = {v: k for k, v in POSITIVITY_LABELS.items()}
+
+ENGINE_CHOICES = ["Playwright (Default)", "Stagehand"]
+ENGINE_LABEL_TO_VALUE = {"Playwright (Default)": "playwright", "Stagehand": "stagehand"}
+ENGINE_VALUE_TO_LABEL = {v: k for k, v in ENGINE_LABEL_TO_VALUE.items()}
+STAGEHAND_PROVIDER_CHOICES = ["openai", "claude", "gemini", "grok", "ollama"]
 
 
 class SettingsTab(ctk.CTkFrame):
@@ -60,6 +66,36 @@ class SettingsTab(ctk.CTkFrame):
         labeled_combo(s, "Browser Channel", row, BROWSER_CHANNEL_CHOICES, self.browser_channel_var); row += 1
         self.nav_timeout = labeled_entry(s, "Navigation Timeout (ms)", row); row += 1
         self.default_timeout = labeled_entry(s, "Default Action Timeout (ms)", row); row += 1
+
+        section_label(s, "Automation Engine", row); row += 1
+        engine_hint = ctk.CTkLabel(
+            s,
+            text="Playwright's built-in element detection (semantic DOM analysis, no CSS-class "
+                 "guessing) is the default and needs no extra setup. Stagehand adds an AI-assisted "
+                 "detection layer on top - it can recover from UI changes Playwright's detector "
+                 "can't, at the cost of needing an LLM provider below. Playwright still performs "
+                 "every actual click/fill/select regardless of which engine is selected.",
+            text_color="#a0a0a0", wraplength=700, justify="left",
+        )
+        engine_hint.grid(row=row, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 10)); row += 1
+        self.engine_var = ctk.StringVar()
+        labeled_combo(s, "Automation Engine", row, ENGINE_CHOICES, self.engine_var); row += 1
+
+        self.stagehand_provider_var = ctk.StringVar()
+        labeled_combo(s, "Stagehand Model Provider", row, STAGEHAND_PROVIDER_CHOICES, self.stagehand_provider_var); row += 1
+        self.stagehand_model = labeled_entry(
+            s, "Stagehand Model", row, placeholder="e.g. gpt-4o-mini / claude-haiku-4-5 / gemini-2.5-flash"
+        ); row += 1
+        self.stagehand_openai_key = labeled_entry(s, "OpenAI API Key", row, show="*"); row += 1
+        self.stagehand_claude_key = labeled_entry(s, "Claude API Key", row, show="*"); row += 1
+        self.stagehand_gemini_key = labeled_entry(s, "Gemini API Key", row, show="*"); row += 1
+        self.stagehand_grok_key = labeled_entry(s, "Grok API Key", row, show="*"); row += 1
+
+        section_label(s, "Stagehand - Local Ollama", row); row += 1
+        self.ollama_host = labeled_entry(s, "Ollama Host", row, placeholder="http://localhost:11434"); row += 1
+        self.ollama_model = labeled_entry(s, "Ollama Model", row, placeholder="qwen2.5-vl:7b"); row += 1
+        self.ollama_timeout = labeled_entry(s, "Ollama Timeout (seconds)", row); row += 1
+        action_button(s, "Test Ollama Connection", self._test_ollama_connection, row); row += 1
 
         section_label(s, "Error Recovery", row); row += 1
         self.max_retries = labeled_entry(s, "Max Retries on Network/Timeout Errors", row); row += 1
@@ -153,6 +189,20 @@ class SettingsTab(ctk.CTkFrame):
         self.browser_channel_var.set(config.get("browser.channel", "chrome"))
         self.nav_timeout.insert(0, str(config.get("browser.navigation_timeout_ms", 45000)))
         self.default_timeout.insert(0, str(config.get("browser.default_timeout_ms", 30000)))
+
+        engine_value = config.get("automation_engine.engine", "playwright")
+        self.engine_var.set(ENGINE_VALUE_TO_LABEL.get(engine_value, ENGINE_CHOICES[0]))
+        sh = config.get("automation_engine.stagehand", {}) or {}
+        self.stagehand_provider_var.set(sh.get("provider", "openai"))
+        self.stagehand_model.insert(0, sh.get("model", ""))
+        self.stagehand_openai_key.insert(0, sh.get("openai_api_key", ""))
+        self.stagehand_claude_key.insert(0, sh.get("claude_api_key", ""))
+        self.stagehand_gemini_key.insert(0, sh.get("gemini_api_key", ""))
+        self.stagehand_grok_key.insert(0, sh.get("grok_api_key", ""))
+        self.ollama_host.insert(0, sh.get("ollama_host", "http://localhost:11434"))
+        self.ollama_model.insert(0, sh.get("ollama_model", "qwen2.5-vl:7b"))
+        self.ollama_timeout.insert(0, str(sh.get("ollama_timeout_seconds", 30)))
+
         self.max_retries.insert(0, str(config.get("retry.max_retries", 3)))
         self.retry_backoff.insert(0, str(config.get("retry.retry_backoff_seconds", 5)))
 
@@ -176,6 +226,26 @@ class SettingsTab(ctk.CTkFrame):
         config.set("browser.channel", self.browser_channel_var.get(), persist=False)
         config.set("browser.navigation_timeout_ms", parse_int(self.nav_timeout.get(), 45000), persist=False)
         config.set("browser.default_timeout_ms", parse_int(self.default_timeout.get(), 30000), persist=False)
+
+        config.set(
+            "automation_engine.engine",
+            ENGINE_LABEL_TO_VALUE.get(self.engine_var.get(), "playwright"),
+            persist=False,
+        )
+        config.set("automation_engine.stagehand", {
+            "provider": self.stagehand_provider_var.get(),
+            "model": self.stagehand_model.get(),
+            "openai_api_key": self.stagehand_openai_key.get(),
+            "claude_api_key": self.stagehand_claude_key.get(),
+            "gemini_api_key": self.stagehand_gemini_key.get(),
+            "grok_api_key": self.stagehand_grok_key.get(),
+            "ollama_host": self.ollama_host.get() or "http://localhost:11434",
+            "ollama_model": self.ollama_model.get() or "qwen2.5-vl:7b",
+            "ollama_timeout_seconds": parse_int(self.ollama_timeout.get(), 30),
+            "max_retries": config.get("automation_engine.stagehand.max_retries", 2),
+            "detect_timeout_ms": config.get("automation_engine.stagehand.detect_timeout_ms", 8000),
+        }, persist=False)
+
         config.set("retry.max_retries", parse_int(self.max_retries.get(), 3), persist=False)
         config.set("retry.retry_backoff_seconds", parse_int(self.retry_backoff.get(), 5), persist=False)
         config.set("qa_logging.enabled", self.qa_logging_enabled.get(), persist=False)
@@ -183,6 +253,16 @@ class SettingsTab(ctk.CTkFrame):
 
         ctk.set_appearance_mode(self.theme_var.get())
         messagebox.showinfo("Saved", "Settings saved. Color theme changes take effect after restarting the app.")
+
+    def _test_ollama_connection(self) -> None:
+        host = self.ollama_host.get().strip() or "http://localhost:11434"
+        threading.Thread(target=self._ollama_test_worker, args=(host,), daemon=True).start()
+
+    def _ollama_test_worker(self, host: str) -> None:
+        reachable, detail = check_ollama_reachable(host)
+        title = "Ollama Reachable" if reachable else "Ollama Unreachable"
+        show = messagebox.showinfo if reachable else messagebox.showwarning
+        self.after(0, lambda: show(title, detail))
 
     def save_ai_settings(self) -> None:
         settings = AISettings(

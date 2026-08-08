@@ -1,0 +1,12 @@
+{
+  "name": "job-hunter-stagehand-sidecar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Node sidecar running the real Stagehand library, CDP-attached to the same Chromium instance the Python client's BrowserManager launches. Talks to the Python process over stdio (newline-delimited JSON) - see automation/stagehand_client.py.",
+  "type": "module",
+  "main": "sidecar.mjs",
+  "dependencies": {
+    "@browserbasehq/stagehand": "^3.0.0",
+    "playwright": "^1.45.0"
+  }
+}

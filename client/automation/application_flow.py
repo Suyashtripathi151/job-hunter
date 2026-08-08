@@ -37,7 +37,8 @@ from playwright.async_api import Page, TimeoutError as PlaywrightTimeoutError
 from automation import naukri_selectors as sel
 from automation.browser_manager import BrowserManager
 from automation.human_behavior import apply_human_pacing, human_delay
-from automation.interaction_engine import InteractionDetector, InteractionType, submit_answer
+from automation.interaction_engine import InteractionType, submit_answer
+from automation.interaction_engine.engines import DetectionEngine, PlaywrightDetectionEngine
 from automation.question_handler import ManualAnswerTimeout, QuestionHandler
 from config.config_manager import config
 from database.db_manager import DatabaseManager
@@ -90,12 +91,19 @@ class ApplicationFlow:
         automation_settings: AutomationSettings,
         on_activity=None,
         page_factory=None,
+        detection_engine: DetectionEngine | None = None,
     ):
         self.page = page
         self.question_handler = question_handler
         self.settings = automation_settings
         self.db = DatabaseManager()
-        self._detector = InteractionDetector(page)
+        # Defaults to the unmodified Playwright semantic-DOM detector -
+        # every existing call site (including tests/test_chatbot_flow.py,
+        # which constructs ApplicationFlow with no engine argument) keeps
+        # behaving exactly as before. naukri_bot.py injects a Stagehand
+        # engine here instead when that's the configured engine - see
+        # interaction_engine/engines.py.
+        self._engine: DetectionEngine = detection_engine or PlaywrightDetectionEngine(page)
         # Optional callback(str) for live step-by-step status shown in
         # the GUI - so long waits (page loads, chatbot renders, AI
         # thinking) read as progress instead of a hang.
@@ -125,7 +133,7 @@ class ApplicationFlow:
             return False
         try:
             self.page = await self._page_factory()
-            self._detector = InteractionDetector(self.page)
+            await self._engine.rebind(self.page)
             logger.info("Apply tab was closed; recreated a fresh one")
             return True
         except Exception as exc:
@@ -417,7 +425,7 @@ class ApplicationFlow:
             # real on-screen options where applicable, and submit it -
             # see automation/interaction_engine/.
             chatbot_scope = self.page.locator(sel.CHATBOT_CONTAINER[0]).first
-            interaction = await self._detector.detect(chatbot_scope, question=question_text)
+            interaction = await self._engine.detect(chatbot_scope, question=question_text)
 
             if interaction.type == InteractionType.UNKNOWN:
                 logger.warning(
@@ -457,6 +465,7 @@ class ApplicationFlow:
                     submit_result = await submit_answer(interaction, answer)
 
             self._record_qa(job, question_text, answer, answer_source, interaction, submit_result.success)
+            self._log_automation_action(interaction, submit_result, answer)
 
             if not submit_result.success:
                 logger.warning(
@@ -503,6 +512,27 @@ class ApplicationFlow:
             )
         except Exception:
             logger.exception("Failed to record chatbot Q&A history entry")
+
+    def _log_automation_action(self, interaction, submit_result, answer) -> None:
+        """One structured line per browser-automation action, covering
+        every field the Stagehand integration needs for debugging
+        (engine/model/provider/confidence/retries/timing/reasoning),
+        reusing the existing logging pipeline (utils/logger.py) rather
+        than a new subsystem - Playwright-engine interactions log the
+        same shape with empty AI-specific fields."""
+        meta = interaction.metadata or {}
+        try:
+            logger.info(
+                "automation_action engine=%s model=%s provider=%s tier=%s action=%s target=%s "
+                "confidence=%s retries=%s execution_time_ms=%s url=%s reasoning=%s",
+                meta.get("engine", "playwright"), meta.get("model", ""), meta.get("provider", ""),
+                meta.get("detection_tier", ""),
+                submit_result.interaction_type or interaction.type, submit_result.matched_option or str(answer)[:60],
+                meta.get("confidence", ""), meta.get("retries", ""), meta.get("execution_time_ms", ""),
+                self.page.url, (meta.get("reasoning") or "")[:300],
+            )
+        except Exception:
+            logger.debug("Failed to log automation action", exc_info=True)
 
     async def _wait_for_new_chatbot_message(
         self, question_selector: str, previous_text: str | None, timeout_ms: int = 4000

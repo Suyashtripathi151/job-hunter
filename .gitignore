@@ -5,6 +5,7 @@ venv/
 build/
 dist/
 *.spec.bak
+node_modules/
 
 # --- client runtime state (lives next to client/main.py) ---
 data/

@@ -38,6 +38,22 @@
   "qa_logging": {
     "enabled": true
   },
+  "automation_engine": {
+    "engine": "playwright",
+    "stagehand": {
+      "provider": "openai",
+      "model": "",
+      "openai_api_key": "",
+      "claude_api_key": "",
+      "gemini_api_key": "",
+      "grok_api_key": "",
+      "ollama_host": "http://localhost:11434",
+      "ollama_model": "qwen2.5-vl:7b",
+      "ollama_timeout_seconds": 30,
+      "max_retries": 2,
+      "detect_timeout_ms": 8000
+    }
+  },
   "server": {
     "enabled": true,
     "base_url": "https://155-248-241-71.sslip.io",
