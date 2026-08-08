@@ -6,6 +6,11 @@ build/
 dist/
 *.spec.bak
 
+# --- built installers (produced by build.py / BUILD.md, never committed) ---
+client/packaging/windows/output/
+client/packaging/macos/output/
+client/packaging/linux/output/
+
 # --- client runtime state (lives next to client/main.py) ---
 data/
 client/logs/*.log
