@@ -11,6 +11,7 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
+from gui.widgets.feature_gate import apply_feature_gate, feature_enabled
 from gui.widgets.form_helpers import (
     action_button, labeled_checkbox, labeled_combo, labeled_entry, section_label,
 )
@@ -162,9 +163,20 @@ class AutomationTab(ctk.CTkFrame):
 
         section_label(s, "Scheduler", row); row += 1
         self.schedule_mode_var = ctk.StringVar(value=SCHEDULE_LABELS["manual"])
-        labeled_combo(s, "Schedule Mode", row, list(SCHEDULE_LABELS.values()), self.schedule_mode_var); row += 1
+        self.schedule_mode_combo = labeled_combo(s, "Schedule Mode", row, list(SCHEDULE_LABELS.values()), self.schedule_mode_var); row += 1
         self.schedule_time = labeled_entry(s, "Daily Run Time (HH:MM, 24h)", row); row += 1
         self.schedule_interval = labeled_entry(s, "Custom Interval (minutes)", row); row += 1
+
+        self.scheduler_gate_row = ctk.CTkFrame(s, fg_color="transparent")
+        self.scheduler_gate_row.grid(row=row, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 6))
+        row += 1
+        self.scheduler_banner = ctk.CTkLabel(self.scheduler_gate_row, text="", text_color="#e0a000", wraplength=560, justify="left")
+        self.scheduler_banner.pack(side="left")
+        self.scheduler_upgrade_btn = ctk.CTkButton(
+            self.scheduler_gate_row, text="Upgrade Plan", width=120, command=lambda: self.app.tabview.set("Plan"),
+        )
+        self.scheduler_upgrade_btn.pack(side="left", padx=(10, 0))
+        self.scheduler_gate_row.grid_remove()
 
         action_button(s, "Save Automation Settings", self.save, row); row += 1
 
@@ -205,8 +217,19 @@ class AutomationTab(ctk.CTkFrame):
         self.schedule_mode_var.set(SCHEDULE_LABELS.get(settings.schedule_mode, "Manual (only when I click Start)"))
         self.schedule_time.insert(0, settings.schedule_time)
         self.schedule_interval.insert(0, str(settings.schedule_interval_minutes))
+        apply_feature_gate(
+            self.app, "scheduler",
+            [self.schedule_mode_combo, self.schedule_time, self.schedule_interval],
+            self.scheduler_gate_row, self.scheduler_banner,
+        )
 
     def save(self) -> None:
+        schedule_mode = SCHEDULE_REVERSE.get(self.schedule_mode_var.get(), "manual")
+        if not feature_enabled(self.app, "scheduler"):
+            # Downgraded plan: don't let a schedule set before the
+            # downgrade keep running unattended just because the combo's
+            # last-loaded value was never "manual".
+            schedule_mode = "manual"
         settings = AutomationSettings(
             apply_automatically=self.apply_automatically.get(),
             max_applications_per_day=parse_int(self.max_per_day.get(), 20),
@@ -218,7 +241,7 @@ class AutomationTab(ctk.CTkFrame):
             pause_after_x_applications=parse_int(self.pause_after_x.get(), 10),
             pause_duration_seconds=parse_int(self.pause_duration.get(), 120),
             stop_after_x_successful=parse_int(self.stop_after_x.get(), 0),
-            schedule_mode=SCHEDULE_REVERSE.get(self.schedule_mode_var.get(), "manual"),
+            schedule_mode=schedule_mode,
             schedule_time=self.schedule_time.get().strip() or "09:00",
             schedule_interval_minutes=parse_int(self.schedule_interval.get(), 60),
             headless=self.headless.get(),
