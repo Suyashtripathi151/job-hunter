@@ -1,7 +1,7 @@
 customtkinter==5.2.2
 playwright==1.45.0
 playwright-stealth==1.0.6
-pillow==10.4.0
+pillow==13.0.0
 plyer==2.1.0
 tzlocal==5.2
 python-dateutil==2.9.0.post0

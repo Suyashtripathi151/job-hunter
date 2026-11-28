@@ -21,6 +21,7 @@ credential.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -50,7 +51,14 @@ class SessionStore:
         on_disk = self._data
         if not self._persist_session:
             on_disk = {k: v for k, v in self._data.items() if k not in _SESSION_FIELDS}
-        with open(self._path, "w", encoding="utf-8") as fh:
+        # Owner-only (0600) on macOS/Linux: this file holds the refresh
+        # token, and the default umask would leave it readable by every
+        # local account. (Windows ignores the mode; the per-user data
+        # dir's ACL already restricts it there.)
+        fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if os.name != "nt":
+            os.chmod(self._path, 0o600)  # also tighten files created by older builds
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(on_disk, fh, indent=2)
 
     def set_remember_me(self, remember: bool) -> None:
