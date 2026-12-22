@@ -7,7 +7,8 @@ name: Build client (Windows / macOS / Linux)
 # every release, without needing to own all three machines yourself.
 #
 # - Push a tag like v2.0.0 -> builds all three AND publishes a GitHub
-#   Release with all three installers attached.
+#   Release with all three installers attached (and, if the VM_SSH_KEY /
+#   VM_HOST secrets are set, copies them to the site's /downloads/).
 # - Manual "Run workflow" -> builds all three as downloadable artifacts
 #   only (no release), for testing the pipeline without cutting a version.
 
@@ -47,6 +48,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # Tagged builds report the tag version (X-Client-Version), so the
+      # admin panel's minimum-version check sees the real version.
+      - name: Stamp version into the client
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          sed -i.bak "s/^APP_VERSION = .*/APP_VERSION = \"${{ steps.version.outputs.version }}\"/" utils/version.py
+          rm utils/version.py.bak
+          cat utils/version.py
 
       - name: Install dependencies
         run: pip install -r requirements.txt
@@ -90,6 +101,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Tagged builds report the tag version (X-Client-Version), so the
+      # admin panel's minimum-version check sees the real version.
+      - name: Stamp version into the client
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          sed -i.bak "s/^APP_VERSION = .*/APP_VERSION = \"${{ steps.version.outputs.version }}\"/" utils/version.py
+          rm utils/version.py.bak
+          cat utils/version.py
+
       - name: Install dependencies
         run: pip install -r requirements.txt
 
@@ -127,6 +148,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Tagged builds report the tag version (X-Client-Version), so the
+      # admin panel's minimum-version check sees the real version.
+      - name: Stamp version into the client
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          sed -i.bak "s/^APP_VERSION = .*/APP_VERSION = \"${{ steps.version.outputs.version }}\"/" utils/version.py
+          rm utils/version.py.bak
+          cat utils/version.py
+
       - name: Install dependencies
         run: pip install -r requirements.txt
 
@@ -152,13 +183,69 @@ jobs:
         with:
           path: artifacts
 
-      - name: Create GitHub Release with all three installers
+      # Each installer is attached twice: once with its versioned name
+      # (JobHunter-2.0.1-mac.dmg) and once with a fixed name, so these
+      # links always serve the newest release:
+      #   https://github.com/<owner>/<repo>/releases/latest/download/JobHunterSetup.exe
+      #   https://github.com/<owner>/<repo>/releases/latest/download/JobHunter.dmg
+      #   https://github.com/<owner>/<repo>/releases/latest/download/JobHunter.AppImage
+      # The fixed names match what the site's Download page links to under /downloads/.
+      - name: Collect installers
+        run: |
+          set -euo pipefail
+          mkdir -p upload
+          for f in artifacts/JobHunterSetup-windows/*.exe \
+                   artifacts/JobHunter-macos/*.dmg \
+                   artifacts/JobHunter-linux/*.AppImage; do
+            [ -f "$f" ] || { echo "missing installer: $f" >&2; exit 1; }
+            cp "$f" upload/
+          done
+          cp artifacts/JobHunterSetup-windows/*.exe upload/JobHunterSetup.exe
+          cp artifacts/JobHunter-macos/*.dmg        upload/JobHunter.dmg
+          cp artifacts/JobHunter-linux/*.AppImage   upload/JobHunter.AppImage
+          ls -l upload
+
+      # No checkout in this job, so gh needs GH_REPO to know which repo to
+      # release to. (Its absence is why the v2.0.1 release job failed.)
+      # Re-running the workflow for an existing tag replaces the assets.
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            artifacts/JobHunterSetup-windows/*.exe \
-            artifacts/JobHunter-macos/*.dmg \
-            artifacts/JobHunter-linux/*.AppImage \
-            --title "Job Hunter ${{ github.ref_name }}" \
-            --generate-notes
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" upload/* --clobber
+          else
+            gh release create "$TAG" upload/* \
+              --title "Job Hunter $TAG" \
+              --generate-notes \
+              --latest
+          fi
+
+      # Optional: also replace the installers the site serves from the VM
+      # (/downloads/* -> ~/job-hunter-server/releases/, see the server's
+      # DEPLOYMENT.md section 5). Skipped unless both repo secrets exist:
+      #   VM_SSH_KEY  private key allowed to log in to the VM
+      #   VM_HOST     user@host, e.g. ubuntu@<vm-ip>
+      # Files go to a staging folder first and are then mv'd into place,
+      # so nobody downloads a half-copied installer.
+      - name: Copy installers to the download server
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VM_SSH_KEY}" ] || [ -z "${VM_HOST}" ]; then
+            echo "VM_SSH_KEY / VM_HOST not set - skipping VM upload."
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/vm_key
+          chmod 600 ~/.ssh/vm_key
+          ssh-keyscan -H "${VM_HOST#*@}" >> ~/.ssh/known_hosts 2>/dev/null
+          SSH="ssh -i $HOME/.ssh/vm_key"
+          $SSH "$VM_HOST" 'mkdir -p ~/job-hunter-server/releases ~/job-hunter-server/.releases-incoming'
+          scp -i ~/.ssh/vm_key upload/JobHunterSetup.exe upload/JobHunter.dmg upload/JobHunter.AppImage \
+            "$VM_HOST:job-hunter-server/.releases-incoming/"
+          $SSH "$VM_HOST" 'cd ~/job-hunter-server && for f in JobHunterSetup.exe JobHunter.dmg JobHunter.AppImage; do mv -f ".releases-incoming/$f" "releases/$f"; done && ls -l releases'
